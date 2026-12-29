@@ -1,184 +1,197 @@
-# PptEase 技术实现详解
+# PptEase 技术实现
 
-## 1. 三个执行部分
+[English](#english) | [首页](../README.md) | [编辑器](Shader-Studio.md) | [交互控件](Shape-Slider.md)
 
-PptEase 是 C# 桌面应用与 PowerPoint COM 加载项的组合。管理器和 Shader Studio 使用 .NET 9 WPF；PowerPoint 进程内的宿主使用 .NET Framework 4.x、x64 COM。GPU 播放器是同一个 EXE 的 `--shader-runtime <PPT进程号>` 模式，独立进程运行。
+## 1. 进程与职责
 
-```mermaid
-flowchart LR
- PPT[PowerPoint] --> HOST[进程内 COM Host]
- HOST <-->|本机命名管道 JSON| UI[WPF 管理器 / Studio]
- HOST <-->|场景 / 位置 / 参数| GPU[独立 GPU Runtime]
- GPU --> SURFACE[跟随 PPT 的呈现窗口]
- HOST --> TAGS[PPT 形状 Tags + 静态封面]
+| 位置 | 入口 | 职责 |
+| --- | --- | --- |
+| PowerPoint 进程 | `Host/Connect.cs` | 加载 COM 宿主，提供功能区，读取选区、页面和形状，在 Office 线程上执行文稿操作 |
+| 桌面程序 | `App/App.xaml.cs` | 安装维护、连接检查、Shader 编辑和本地预览 |
+| 独立播放进程 | `--shader-runtime <PID>` | 跟踪当前 PowerPoint 窗口，渲染组件并处理控件输入 |
+| 文稿 | `Shared/ShaderComponent.cs` 和 `ShaderPayload.cs` | 保存静态封面、源码、参数、绑定与贴图 |
+
+普通 PPTX 自身保留封面和控件形状。动态画面来自本机播放进程，所以放映电脑需要加载 PptEase。关闭编辑器不会删除已经写入的组件。
+
+## 2. 发布、安装与更新
+
+`build.ps1` 先用 .NET Framework 4.x 的 64 位编译器构建 COM 宿主，再把 .NET 9 WPF 程序发布为自包含的 win-x64 目录。`build-standalone.ps1` 把目录、依赖和许可文件压缩后嵌入单文件启动器。发布裁剪只作用于启动器，WPF 应用保留完整依赖。
+
+`Launcher/Program.cs` 以压缩包 SHA-256 作为缓存目录名。相同包的并发启动共用互斥量。首次解包成功后写入完成标志。再次启动会检查文件是否存在且长度正确，缺失或长度异常的文件经临时文件替换。长度检查无法发现等长内容损坏。
+
+`App/SetupState.cs` 分别判断注册版本、PowerPoint 进程和实际已连接的宿主版本。`IntegrationInstaller.cs` 负责当前用户的 COM 注册与加载项设置，`MaintenanceDeployment.cs` 负责部署版本目录和复制校验。若 PowerPoint 仍加载旧 DLL，需要保存文稿并正常重启。可在维护窗口刷新状态，早先的诊断记录与当前连接状态分开显示。
+
+## 3. 功能区与进程通信
+
+`Host/Ribbon.xml` 嵌入宿主 DLL。`Connect.cs` 把命令回调交给对象、配色、模板和 Shader 模块。固定命令 ID 可供快速访问工具栏引用。大部分按钮用 Office 的 `imageMso`，`RibbonIcons.cs` 为四种交互控件提供各自的图标。共享语言资源位于 `Shared/Strings.en.xml`，显示语言不会改写文稿内容或 Shader 标识符。
+
+每个 PowerPoint 进程提供 `PptEase-<PID>` 命名管道，允许当前 Windows 用户访问。请求和应答均为单行 UTF-8 JSON。宿主把 Office 操作调回 STA 线程。以下是连接探测请求。
+
+```json
+{"id":"1","op":"uiLanguage","payload":{}}
 ```
 
-COM 宿主负责理解文稿和执行 Office 操作；WPF 负责编辑和安装；GPU 进程负责渲染。Shader 并没有成为 PowerPoint 内部的一种新原生 Shape。
+`App/HostClient.cs` 检查响应的 `id` 和 `ok`，从 `result` 或 `error` 读取结果。指定 PID 时只连接目标进程。未指定时可跳过无法建立连接的进程。连接成功后即使应答丢失，也不会把同一操作发送到另一个 PowerPoint 实例，因为首次请求可能已经改动文稿。
 
-## 2. 安装与启动
+## 4. 选择、锁定与隐藏
 
-`App/IntegrationInstaller.cs` 注册 COM 类和 PowerPoint 加载项，`MaintenanceDeployment.cs` 按关键文件 SHA-256 标识，把程序部署到用户 LocalAppData 的版本目录。安装器校验复制结果；PowerPoint 下次启动加载宿主。旧宿主已在进程内时，需要保存并正常重启 PPT 才能完整换版。
+`Host/Visibility.cs` 共用一套对象检查和批量更新逻辑。对象键包含宿主会话、文稿标识、SlideID 与形状层级。打开菜单时重建当前页列表，长列表按每组 24 项组织，同名对象附加区分信息。执行命令前重新核对目标，切换文稿或页面会使旧键失效。
 
-`build.ps1` 先用 Framework csc 编译宿主，再 `dotnet publish -r win-x64 --self-contained true` 发布 WPF。standalone 表示携带 .NET 运行时的完整文件夹，不是只拷一个 EXE；Office、GPU 驱动和 GLSL 所需 WebView2 仍是外部依赖。
+批量操作在写入前记录原状态，使用一次 PowerPoint 撤销边界。中途失败时尝试恢复已经改动的对象。显示组合时保留组内原先隐藏的子项。隐藏后无法直接点选的对象可以从 **本页隐藏对象** 恢复。锁定只限制编辑，前景对象仍可能接收点击。
 
-## 3. 功能区与通信
+## 5. 文字、颜色和页面工具
 
-`Host/Connect.cs` 实现 COM 连接与 Ribbon XML 回调。Office 通过 `imageMso` 绘制原生图标，避免低分辨率位图在高 DPI 下变糊；`RibbonIcons.cs` 为主功能区及动态菜单补齐图标。主题色菜单例外：通过 `GetThemeColorImage` 生成对应颜色的小色块。
+- **收紧文本框** `Host/DocumentStyles.cs` 记录文字实际边界 `BoundLeft` 与 `BoundTop`，关掉自动换行并开启形状随文字调整。布局完成后用两次文字边界之差平移形状，保留段落对齐、原有换行、旋转和竖排方向。后续增删文字由 PowerPoint 自动调整框尺寸。
+- **智能取色** 根据文本选区、文本框、线条或填充选择对应的 Office 吸管命令，通过 `CommandBars.ExecuteMso` 启动。字体和文档颜色从文稿内容收集，主题色映射到 Office 的 12 个槽位。
+- **模板样式** `Host/TemplateStyles.cs` 将模板页 SlideID 写入文稿标记。展开菜单时读取源对象当前样式，应用时调用 Office 格式复制接口。
+- **页面对象** `Host/PageObjects.cs` 根据母版或版式上的生成标记创建普通页面形状，并按来源去重。目前只支持不透明、纯色、无阴影且无文字的普通形状。
 
-每个 PPT 进程有 `PptEase-<PID>` 命名管道。请求是包含 id、op、payload 的逐行 JSON，响应带相同 id、ok、result/error。管道 ACL 只允许当前 Windows 用户；宿主将 COM 操作调回 STA 线程，不让渲染线程直接并发操纵 Office。`App/HostClient.cs` 负责连接、超时及响应校验。
+## 6. 自由画布
 
-## 4. 排版工具
+`NativeCanvas.cs` 在调用内部视图接口前核对 `ppcore.dll` 的哈希和入口字节。`CanvasInput.cs` 处理平移、滚轮与缩放，`CanvasFeature.cs` 负责启停。Office 更新后若版本校验不匹配，该功能不会启用。极端越界、裁剪和辅助线同步仍受原生视图限制。
 
-**智能取色**：识别文本选区、文本框、普通图形和线条，通过 CommandBars.ExecuteMso 调用匹配的 PowerPoint 原生吸管命令。没有自己截图逐像素取色，因此操作习惯仍来自 Office。
+## 7. Shader 在 PPTX 中的保存方式
 
-**文本框收紧**：读取 TextFrame2 的换行、自动适配、尺寸和位置；单行收紧宽高，多行保留排版宽度，调整框而不缩小字号；保留用于异常恢复的旧状态。
+组件对应一个有静态封面的原生形状。`Shared/ShaderComponent.cs` 定义后端、源码、参数、贴图、控件绑定、输出尺寸、帧率、封面时间和重新进入页面时的播放策略。`CoverTimeSeconds` 缺省为零，选择封面不改变动画起点。
 
-**字体与配色**：遍历文稿内容收集字体和颜色；主题色提取包含文字、形状与渐变色标，映射到 Office 的 12 个主题槽位。主题槽位数量有限，不是无限色板。应用时识别当前文字/形状选区。
+`Shared/ShaderPayload.cs` 将 UTF-8 JSON 用 Deflate 压缩，转成十六进制，再按 200 个字符写入每个形状标记。Office 可能把标记转成大写，十六进制编码可保留原始字节。未压缩数据上限为 4 MiB。
 
-**实时模板页**：文稿 Tags 保存模板 SlideID。打开菜单时重新读取源对象，应用时通过 Office 格式复制接口获取源样式，所以修改模板页后能反映出来。模板指定是文稿内状态，与“本文档字体/主题颜色”独立。
+每次更新使用新一代分块，写入后回读校验，再切换包含代次、块数和 SHA-256 的清单。清单切换前失败时仍可读取上一代。读取时检查缺块、校验值、组件版本和参数范围。
 
-**母版前景图形**：给母版/版式对象加生成标记；创建页面或手动补齐时，新建普通页面 Shape 并复制格式。来源标记用于去重。这解决受支持对象的母版图形不能盖住页面图片的问题，没有修改 PowerPoint 的全局渲染顺序。当前只接受不透明纯色、无阴影、无文字的普通形状。
+## 8. 编辑器与草稿
 
-**锁定**：维护锁定/解锁命令与本页列表，切页更新上下文。用户要求的“左键穿透锁定对象”还未完整实现，不能把有按钮当成功能完全完成。
+`--shader-studio` 启动本地编辑器。通过 PowerPoint 编辑组件时，`Host/ShaderComponents.cs` 使用 `--shader-component <PID> [key]` 指定文稿进程与目标。已有组件读取成功前禁用写入。
 
-## 5. 自由画布
+`StudioLayout.cs` 和 `StudioStyles.xaml` 管理命令区、属性窗格和预览。窄窗口切换代码和属性时保留 GPU 子窗口。`ShaderCodeEditor.cs` 基于 AvalonEdit，`ShaderLanguage.cs` 负责语法、补全、折叠与错误定位。`ExtractParameter.cs` 将数值替换与声明插入合并为一次撤销。HLSL 编译时注入自定义浮点参数，GLSL 需要对应的 `uniform float`。
 
-`NativeCanvas.cs` 对指定 ppcore.dll 的哈希及入口字节进行校验，调用内部画布视图/原点接口。`CanvasInput.cs` 接管相应拖动、滚轮与缩放输入，`CanvasFeature.cs` 管理开关。这里才包含与 Office 私有实现相关的部分。
+`DraftPreviewHost.cs` 在新程序编译成功后才替换画面，丢弃落后的编译结果。`ShaderDraftStorage.cs` 把本地草稿保存在 `%LOCALAPPDATA%\PptEase\ShaderDrafts`，菜单显示最近 8 份，目录最多保留 30 份。写入幻灯片时从同一份快照编译源码并生成封面，再交由宿主更新形状。保存草稿、更新播放参数和写入文稿是三个独立操作。
 
-它不是通用 Office API：升级 Office 后哈希不同会拒绝启用，需重新验证适配。原生渲染器的极端越界、裁剪与辅助线同步限制仍存在。不能把它宣传为所有版本无限画布。
+## 9. GPU 播放
 
-## 6. Shader 文档格式
+HLSL 由 `D3DShaderRenderer.cs` 编译为 `ps_5_0`，使用 Direct3D 11。时间、分辨率与浮点参数通过常量缓冲区更新，贴图绑定到采样资源。GLSL ES 由 `WebGlFrameRenderer.cs` 和 `preview.html` 经 WebView2 与 WebGL 执行。切换后端时需要对应语言的源码。
 
-插入 Shader 时，PPT 保留一个原生静态封面，完整组件数据写在形状 Tags 中。`Shared/ShaderComponent.cs` 描述后端、源码、参数、纹理、输出尺寸、FPS、重新进入策略和控件绑定。
+`GpuShaderRuntimeWindow.cs` 在有活动场景时约每 50 毫秒查询一次宿主，空闲时约每 150 毫秒一次。场景查询与渲染时钟分开。换页后过期的编译结果不能重新显示旧页面。`GpuSurfaceWindow.cs` 管理跟随 PowerPoint 的无激活呈现窗口。实时 HLSL 播放可直接在 GPU 上呈现，静态封面与图片导出需要读回像素。
 
-`ShaderPayload.cs` 将 JSON UTF-8 压缩为 Deflate，再转为十六进制、按 200 字符分块。原因是 Office Tags 可能改变大小写，直接存 Base64/源码不可靠。Manifest 包含代次、块数、SHA-256；先写块并回读，再发布 manifest，失败时保留旧记录。未压缩载荷上限 4 MiB。
+呈现窗口独立于 PowerPoint 的对象合成顺序。复杂遮挡、旋转、组合、动画或多屏环境可能影响显示，部分场景会回退到封面。
 
-没有安装 PptEase 的电脑只能看到封面；动态渲染依赖本机运行时。PPTX 本身不需要宏。BOM 在生成器和 HLSL 编译入口处理，避免拼接头文件后出现非法字符。
+## 10. 控件布局与输入
 
-## 7. GPU 渲染
+`Host/ControlLayout.cs` 优先在目标下方和右侧寻找空位。空间不足时按重叠面积选择位置，只调整新对象。控件由原生形状组合，绑定记录组件、轨道和游标的标识。编辑视图中可以移动或缩放整组。
 
-**HLSL**：`D3DShaderRenderer.cs` 编译 ps_5_0，使用 Direct3D 11。硬件设备用于实时呈现，WARP 是兼容/测试路径。时间、分辨率与自定义 float 参数通过常量缓冲区更新，纹理绑定到采样资源。参数变化不重新编译 Shader。
+`ControlPreview.cs` 把试用操作送到草稿。`ShapeSliderWindow.cs` 在预览或放映时接收实际输入。滑块映射一个连续范围，复选框取两个端值，方形坐标分别映射两轴，圆盘把坐标限制在圆内。输入先更新当前渲染值，再合并发送到宿主。短期保留本地值以免较旧的轮询结果把游标拉回。切页、重建组件或重新组合后须核对绑定指向的标识。
 
-**GLSL**：`WebGlFrameRenderer.cs` 与 `preview.html` 通过 WebView2 / WebGL 执行 GLSL ES。它是另一条后端，不能认为所有 HLSL 语法或性能特征会自动等价转换。
+## 11. 验证
 
-**原位显示**：`GpuSurfaceWindow.cs` 创建跟随 PPT 所属窗口的 Win32 表面；画面窗口不激活、不抢输入。HLSL 实时显示走 GPU 呈现，封面生成/部分预览才需要像素回读。它不是每帧把截图贴回幻灯片，因此不会不断修改文稿。
+在仓库根目录运行 `.\test.ps1`，覆盖宿主协议、功能区、颜色、解锁菜单、COM 接口、语言资源、页面对象、组件结构和标记存储。可通过 `-OpenXmlAssembly` 指定本机 `DocumentFormat.OpenXml.dll`，增加中英文功能区与动态菜单的结构检查。
 
-**场景调度**：`GpuShaderRuntimeWindow.cs` 查询当前文稿/页面/放映上下文、位置与参数；活动场景约 50ms 查询，无场景约 150ms。编译初始化异步进行，同页编辑/放映可复用资源，真实换页释放表面；过期异步结果不能重新显示旧页。暂停放映的可见页面仍可交互；黑屏/白屏/结束状态不按普通播放处理。
+目录版支持以下独立测试。结果和截图会写到命令指定的位置。
 
-**边界**：复杂前景遮挡、旋转、组合或对象动画可能回退封面。覆盖窗口无法无条件参加 PPT 内部的任意对象混合与转场。这是架构限制，需要逐类适配。
+```powershell
+.\publish\PptEase.exe --setup-ui-test setup.png
+.\publish\PptEase.exe --shader-editor-test editor.json
+.\publish\PptEase.exe --shader-workspace-test workspace.png
+.\publish\PptEase.exe --shader-gpu-surface-test surface.json
+.\publish\PptEase.exe --shader-lifecycle-test lifecycle.json
+```
 
-## 8. 交互控件
-
-插入时创建带样式的普通 PowerPoint 形状并组合，便于编辑模式整体移动缩放。绑定记录目标组件及轨道/游标 ShapeId；滑块/复选框绑定一个参数，圆盘/方形绑定 X/Y 两个参数。
-
-预览/放映时 `ShapeSliderWindow.cs` 在控件区域提供交互层。滑块把位置归一化后映射到参数范围；方形分别映射 X/Y；圆盘限制到圆内；复选框切换两端值。数值框显示一位小数并接受反向输入。图形表示与运行时输入分离，因此编辑模式仍能排版。
-
-交互值先更新 GPU，再合并发送宿主；短期 overrides 防止旧轮询值覆盖刚拖出的值。场景、组件修订号和目标引用被再次检查，避免换页后迟到的回调污染新页。运行时和原生静态游标必须协调隐藏/恢复，否则会留下“双游标”；输入捕获、输入框提交与绘制比例也要分开处理。这些是此前拖不动、残留与压扁问题的来源，不是 Shader 本身的问题。
-
-## 9. Shader Studio
-
-WPF 编辑器包含源码、贴图、声明参数、控件绑定和保持宽高比的草稿预览。`// @param name min max default` 驱动参数界面，HLSL 自定义参数由后端补入。草稿预览与写入 PPT 分离；写入是明确动作，避免临时修改立即污染文稿。纹理随组件保存。样式由 `StudioTheme.cs` 管理。
-
-## 10. 源码阅读顺序
-
-1. `App/App.xaml.cs`：启动模式。
-2. `Host/Connect.cs`：Office 生命周期、Ribbon、管道。
-3. `Host/ShaderComponents.cs` 与 `ShaderPlacement.cs`：文稿组件及放置约束。
-4. `Shared/ShaderComponent.cs` / `ShaderPayload.cs`：持久化协议。
-5. `App/Shader/GpuShaderRuntimeWindow.cs`：生命周期。
-6. `D3DShaderRenderer.cs` / `GpuSurfaceWindow.cs`：编译与呈现。
-7. `ShapeSliderWindow.cs`：控件交互。
-8. `ShaderComponentWindow.cs`：编辑器。
-
-## 11. 发布验证
-
-源码、standalone 包、演示文件应分别保存。构建与 Ribbon XML/回调测试能检查图标声明和接口，不等于验证每个 Office 版本真实绘制。手工测试仍应覆盖切页返回、退出放映、保存重开、数值框输入后拖动、DPI/多屏、Office 版本变化。
+用环境变量 `PPTEASE_UI_LANGUAGE` 选择 `zh-CN` 或 `en`。离屏界面测试使用模拟的安装状态和文稿宿主，GPU 测试调用本机渲染设备。发布前还应在目标 Office 环境检查原生菜单、撤销、放映输入和多屏位置。
 
 ---
 
 # English
 
-## 1. Three execution components
+[Home](../README.md#english) | [Editor](Shader-Studio.md#english) | [Controls](Shape-Slider.md#english)
 
-PptEase combines a C# desktop application with a PowerPoint COM add-in. The manager and Shader Studio use .NET 9 WPF. The x64 COM host runs inside PowerPoint on .NET Framework 4.x. The GPU player is a separate process launched from the same executable with `--shader-runtime <PowerPoint PID>`.
+## 1. Processes and responsibilities
 
-The COM host interprets presentations and performs Office operations. WPF provides editing and installation. The GPU process renders shaders to presentation windows. A shader is not a new native PowerPoint Shape type. The diagram in the Chinese section shows these components and their connections.
+| Location | Entry point | Responsibilities |
+| --- | --- | --- |
+| PowerPoint process | `Host/Connect.cs` | Loads the COM add-in, supplies the ribbon and handles selections, slides and shapes on the Office thread |
+| Desktop app | `App/App.xaml.cs` | Installs and maintains the add-in, checks the connection and runs the editor and local preview |
+| Playback process | `--shader-runtime <PID>` | Follows one PowerPoint instance, renders components and handles input |
+| Presentation | `Shared/ShaderComponent.cs` and `ShaderPayload.cs` | Holds posters, source, parameters, bindings and textures |
 
-## 2. Installation and startup
+A regular PPTX retains the poster and control shapes. Live rendering requires PptEase on the presentation computer. Closing the editor leaves components already applied to the slide in place.
 
-`App/IntegrationInstaller.cs` registers the COM class and PowerPoint add-in. `MaintenanceDeployment.cs` identifies deployments by SHA-256 hashes of key files and copies the application to a versioned directory under the user's LocalAppData. The installer verifies the copies. PowerPoint loads the host at its next startup; an already loaded host requires saving presentations and restarting PowerPoint to complete an upgrade.
+## 2. Packaging, installation and updates
 
-`build.ps1` compiles the host with the Framework compiler, then publishes WPF with `dotnet publish -r win-x64 --self-contained true`. Standalone means a complete folder containing the .NET runtime, not a single executable. Office, GPU drivers, and WebView2 for GLSL remain external dependencies.
+`build.ps1` compiles the COM host using the 64-bit .NET Framework 4.x compiler and publishes the .NET 9 WPF app as a self-contained win-x64 directory. `build-standalone.ps1` compresses the directory, dependencies and licenses and embeds the archive in a single-file launcher. Trimming applies only to the launcher.
+
+`Launcher/Program.cs` uses the archive's SHA-256 as the cache directory name. Concurrent launches of the same package share a mutex. The first successful extraction writes a completion marker. Later launches check file presence and length, replacing missing or incorrectly sized files via temporary files. This length check cannot detect corruption that preserves the file size.
+
+`App/SetupState.cs` distinguishes registration, running PowerPoint processes and the actual loaded host build. `IntegrationInstaller.cs` manages per-user COM and add-in registration. `MaintenanceDeployment.cs` deploys and checks the versioned files. If PowerPoint still has an earlier DLL loaded, save your work and restart PowerPoint. Refresh the maintenance window to check the connection separately from earlier diagnostics.
 
 ## 3. Ribbon and communication
 
-`Host/Connect.cs` implements COM connection and Ribbon XML callbacks. Office draws native icons through `imageMso`, avoiding blurry low-resolution images at high DPI. `RibbonIcons.cs` supplies icons for the ribbon and dynamic menus. Theme colors use generated swatches through `GetThemeColorImage` instead.
+`Host/Ribbon.xml` is embedded in the host DLL. `Connect.cs` dispatches callbacks to the object, color, template and shader modules. Stable command IDs support Quick Access Toolbar shortcuts. Most commands use Office `imageMso` icons. `RibbonIcons.cs` supplies a distinct icon for each of the four control types. `Shared/Strings.en.xml` contains shared translations. Switching languages leaves slide content and shader identifiers unchanged.
 
-Each PowerPoint process has a `PptEase-<PID>` named pipe. Requests use newline-delimited JSON with id, op, and payload; responses carry the matching id, ok, and result/error. The pipe ACL allows only the current Windows user. The host dispatches COM operations to the STA thread rather than accessing Office concurrently from rendering threads. `App/HostClient.cs` handles connections, timeouts, and response validation.
+Each PowerPoint instance serves a named pipe called `PptEase-<PID>` for the current Windows user. Each request and reply is one UTF-8 JSON line. The host sends Office operations back to its STA thread. A connection probe looks like this.
 
-## 4. Layout tools
+```json
+{"id":"1","op":"uiLanguage","payload":{}}
+```
 
-**Smart eyedropper:** detects text selections, text boxes, ordinary shapes, and lines, then invokes the matching native PowerPoint command through CommandBars.ExecuteMso. It does not implement screen-pixel sampling itself.
+`App/HostClient.cs` checks the response ID and `ok` flag, then reads `result` or `error`. With a target PID, the client connects only to that instance. Without one, it can skip unavailable processes. After a connection succeeds, the client never replays an operation in another process if the reply is lost. The first host may already have changed the presentation.
 
-**Tighten text boxes:** reads TextFrame2 wrapping, autofit, size, and position. Single-line boxes shrink in both dimensions; multiline boxes retain their layout width. It changes the box rather than reducing the font size, and retains previous state for error recovery.
+## 4. Selection, locking and visibility
 
-**Fonts and colors:** traverses document content to collect fonts and colors. Theme extraction includes text, shapes, and gradient stops and maps them to Office's 12 theme slots. This is not an unlimited palette. Applying a color respects the current text or shape selection.
+`Host/Visibility.cs` handles target validation and batch updates. Object keys include the session, presentation identity, slide ID and shape path. Menus rebuild when opened, group long lists into sets of 24 and disambiguate duplicate names. The host validates the targets again before an edit. Changing the presentation or slide invalidates stale keys.
 
-**Live template slide:** stores a template SlideID in presentation Tags. Menus reread source objects when opened; applying a style uses Office formatting-copy interfaces. Changes to the source slide can therefore be reflected. Template selection is document state, separate from document fonts and theme colors.
+Batch operations record the previous state, start a single PowerPoint undo boundary and attempt to restore changed objects after a partial failure. Showing a group preserves the hidden state of its children. Use **Hidden objects** to recover shapes you can no longer select. A locked foreground object can still receive clicks.
 
-**Master foreground objects:** marked master/layout objects generate ordinary slide shapes on slide creation or through an explicit completion command. Source markers prevent duplication. This lets supported master artwork cover slide pictures without changing PowerPoint's global rendering order. Currently restricted to ordinary opaque, solid-color shapes without shadows or text.
+## 5. Text, color and slide tools
 
-**Locking:** maintains lock/unlock commands and the current-slide list, refreshing context on slide changes. Left-click pass-through of locked objects is not fully implemented; the presence of a button does not imply the behavior is complete.
+- **Tighten text boxes** records the rendered `BoundLeft` and `BoundTop` in `Host/DocumentStyles.cs`, disables automatic wrapping and fits the shape to its text. After layout, the change in the rendered text bounds determines the position correction. Paragraph alignment, explicit line breaks, rotation and vertical text are preserved. PowerPoint handles later resizing as the text changes.
+- **Smart eyedropper** selects the Office command for the text range, text box, line or fill and calls `CommandBars.ExecuteMso`. Fonts and colors come from the presentation. Theme extraction maps colors to the 12 Office theme slots.
+- **Template styles** use a template slide ID stored in presentation tags by `Host/TemplateStyles.cs`. The menu reads the current source objects and applies formatting using Office methods.
+- **Page objects** use generation markers on a master or layout. `Host/PageObjects.cs` creates ordinary slide shapes and tracks their origin to avoid duplicates. Supported source shapes have an opaque solid fill, no text and no shadow.
 
-## 5. Free canvas
+## 6. Free canvas
 
-`NativeCanvas.cs` checks a specific ppcore.dll hash and entry bytes before calling internal canvas view/origin interfaces. `CanvasInput.cs` handles the corresponding drag, wheel, and zoom input; `CanvasFeature.cs` manages the toggle. This part depends on private Office implementation details.
+`NativeCanvas.cs` verifies the hash of `ppcore.dll` and the entry bytes before calling internal view functions. `CanvasInput.cs` handles panning, wheel input and zoom. `CanvasFeature.cs` controls activation. An unrecognized Office build disables this feature. Clipping and guide alignment far beyond the slide depend on the native view.
 
-These are not general Office APIs. A different hash after an Office update prevents activation until compatibility is verified again. Native rendering limitations around extreme panning, clipping, and guide synchronization remain. This is not an unlimited canvas for every Office version.
+## 7. Storing shaders in PPTX
 
-## 6. Shader document format
+A component uses a native shape with a static poster. `Shared/ShaderComponent.cs` defines the backend, source, parameters, textures, bindings, output size, frame rate, poster time and playback policy on slide re-entry. `CoverTimeSeconds` defaults to zero. Choosing a different poster leaves the start of playback unchanged.
 
-Inserting a shader leaves a native static cover in PowerPoint and writes complete component data to shape Tags. `Shared/ShaderComponent.cs` describes the backend, source, parameters, textures, output size, FPS, re-entry policy, and control bindings.
+`Shared/ShaderPayload.cs` compresses UTF-8 JSON with Deflate, encodes the bytes as hex and splits them into 200-character shape tags. Hex preserves the original bytes even if Office uppercases tag values. The uncompressed payload limit is 4 MiB.
 
-`ShaderPayload.cs` compresses UTF-8 JSON with Deflate, converts it to hexadecimal, and splits it into 200-character chunks. Office Tags can change letter case, making direct Base64 or source storage unreliable. The manifest contains a generation identifier, chunk count, and SHA-256. Chunks are written and read back before publishing the manifest; failure retains the previous record. The uncompressed payload limit is 4 MiB.
+An update writes a fresh generation of chunks and reads them back before switching the manifest. The manifest records the generation, chunk count and SHA-256. A failure before the switch leaves the previous generation readable. Loading checks for missing chunks, checksum errors, schema versions and invalid parameter ranges.
 
-Computers without PptEase show only the cover. Dynamic rendering depends on the local runtime, but the PPTX requires no macros. BOM handling in the generator and HLSL compilation entry point prevents invalid characters after generated headers are prepended.
+## 8. Editor and drafts
 
-## 7. GPU rendering
+`--shader-studio` starts a local editor. From PowerPoint, `Host/ShaderComponents.cs` passes `--shader-component <PID> [key]` to identify the host and target. Writes stay disabled until an existing component loads successfully.
 
-**HLSL:** `D3DShaderRenderer.cs` compiles ps_5_0 and uses Direct3D 11. Hardware devices provide real-time rendering; WARP is a compatibility/test path. Time, resolution, and custom float parameters are updated through constant buffers; textures are bound as shader resources. Parameter changes do not recompile the shader.
+`StudioLayout.cs` and `StudioStyles.xaml` lay out the command bar, properties and preview. Switching between code and properties in a narrow window keeps the GPU child window mounted. `ShaderCodeEditor.cs` uses AvalonEdit. `ShaderLanguage.cs` supplies highlighting, completions, folding and error locations. `ExtractParameter.cs` groups number replacement and declaration insertion into one undo operation. HLSL compilation injects custom float parameters. GLSL requires matching `uniform float` declarations.
 
-**GLSL:** `WebGlFrameRenderer.cs` and `preview.html` execute GLSL ES through WebView2/WebGL. This is a separate backend; HLSL syntax and performance characteristics do not automatically carry over.
+`DraftPreviewHost.cs` swaps in a new program only after a successful compile and discards stale results. `ShaderDraftStorage.cs` keeps local drafts in `%LOCALAPPDATA%\PptEase\ShaderDrafts`. The menu lists the latest eight and the directory retains up to 30. Applying a draft compiles the source and renders the poster from the same snapshot before the host updates the shape. Draft storage, live updates and document writes are separate operations.
 
-**In-place display:** `GpuSurfaceWindow.cs` creates a Win32 surface that follows the owning PowerPoint window without activation or input capture. HLSL playback uses GPU presentation; cover generation and some previews require pixel readback. Frames are not repeatedly pasted into the slide, so playback does not continually modify the document.
+## 9. GPU playback
 
-**Scene scheduling:** `GpuShaderRuntimeWindow.cs` queries document, slide/slideshow context, placement, and parameters approximately every 50 ms for active scenes and 150 ms without a scene. Compilation and initialization run asynchronously. Editing and slideshow on the same slide can reuse resources; actual slide changes release surfaces. Stale asynchronous results cannot restore an old slide. Visible paused slides remain interactive; black, white, and ended slideshow states are handled separately.
+`D3DShaderRenderer.cs` compiles HLSL to `ps_5_0` for Direct3D 11. Constant buffers carry time, resolution and floating-point parameters. Textures bind as shader resources. `WebGlFrameRenderer.cs` and `preview.html` run GLSL ES through WebView2 and WebGL. Each backend needs source in its own language.
 
-**Limitations:** complex foreground occlusion, rotation, grouping, or object animation may fall back to the cover. Overlay windows cannot participate unconditionally in arbitrary PowerPoint object compositing and transitions. These are architectural limits requiring individual adaptations.
+`GpuShaderRuntimeWindow.cs` polls the host about every 50 ms with an active scene and every 150 ms when idle. Rendering runs on a separate clock. After a slide change, stale compilation results cannot bring an old scene back. `GpuSurfaceWindow.cs` manages a non-activating surface that follows PowerPoint. Live HLSL playback can present directly on the GPU. Poster creation and image export read pixels back.
 
-## 8. Interactive controls
+The playback surface is separate from PowerPoint's shape compositor. Complex overlaps, rotation, groups, animation and multiple displays can affect placement and visibility. Some configurations fall back to the poster.
 
-Insertion creates styled ordinary PowerPoint shapes and groups them for movement and resizing in edit mode. Bindings record the target component and track/handle ShapeIds. Sliders and checkboxes bind one parameter; disks and square pads bind X/Y parameters.
+## 10. Control placement and input
 
-During preview/slideshow, `ShapeSliderWindow.cs` supplies an interaction layer. Sliders map normalized position to a parameter range. Square pads map X/Y independently; disks constrain the position to a circle; checkboxes toggle between two values. Numeric fields display one decimal place and accept input. Separating the document shapes from runtime input preserves normal layout editing.
+`Host/ControlLayout.cs` looks for a free slot below or beside the target. If space is tight, it scores candidates by overlap and moves only the new object. Controls are groups of native shapes. A binding identifies its component, track and thumb. Move or resize the whole group in editing view.
 
-Interaction values update the GPU first, then are coalesced and sent to the host. Short-lived overrides prevent stale polling results from overwriting a recent drag. Scene, component revision, and target references are checked again so delayed callbacks cannot affect a new slide. Runtime and static handles must coordinate hiding/restoration to avoid duplicate handles. Input capture, numeric-field commits, and display scaling are handled separately; earlier dragging, residual-handle, and distortion defects originated here rather than in the shader itself.
+`ControlPreview.cs` sends trial input to the draft. `ShapeSliderWindow.cs` handles live input during preview or a show. A slider maps a continuous range, a checkbox selects an endpoint, a square pad maps each axis independently and a disk constrains the position to a circle. Input updates the rendered values first and batches updates to the host. Short-lived local overrides prevent a stale poll from pulling the thumb back. Check shape IDs after copying a control, rebuilding a component or regrouping shapes.
 
-## 9. Shader Studio
+## 11. Verification
 
-The WPF editor includes source, textures, declared parameters, bindings, and an aspect-ratio-preserving draft preview. `// @param name min max default` drives the parameter UI, and the backend supplies custom HLSL parameter declarations. Draft previews are separate from writing to PowerPoint. Writing is explicit so temporary edits do not immediately change the document. Textures are stored with the component. `StudioTheme.cs` manages styling.
+From the repository root, run `.\test.ps1` for the host protocol, ribbon, color tools, unlock menu, COM interfaces, localization, page objects, component schema and tag storage. Pass a local `DocumentFormat.OpenXml.dll` to `-OpenXmlAssembly` for additional checks of both languages and the dynamic menus.
 
-## 10. Suggested source reading order
+The directory build also provides these standalone checks. Each path specifies where to write the result or screenshot.
 
-1. `App/App.xaml.cs`: startup modes.
-2. `Host/Connect.cs`: Office lifecycle, ribbon, and pipe.
-3. `Host/ShaderComponents.cs` and `ShaderPlacement.cs`: document components and placement constraints.
-4. `Shared/ShaderComponent.cs` and `ShaderPayload.cs`: persistence protocol.
-5. `App/Shader/GpuShaderRuntimeWindow.cs`: runtime lifecycle.
-6. `D3DShaderRenderer.cs` and `GpuSurfaceWindow.cs`: compilation and presentation.
-7. `ShapeSliderWindow.cs`: control interaction.
-8. `ShaderComponentWindow.cs`: editor.
+```powershell
+.\publish\PptEase.exe --setup-ui-test setup.png
+.\publish\PptEase.exe --shader-editor-test editor.json
+.\publish\PptEase.exe --shader-workspace-test workspace.png
+.\publish\PptEase.exe --shader-gpu-surface-test surface.json
+.\publish\PptEase.exe --shader-lifecycle-test lifecycle.json
+```
 
-## 11. Release validation
-
-Keep source, standalone packages, and demonstration files separate. Build and Ribbon XML/callback tests validate declarations and interfaces, not actual rendering across all Office versions. Manual tests should cover leaving and returning to a slide, exiting slideshow, saving/reopening, dragging after numeric input, DPI/multiple displays, and Office version changes.
+Set `PPTEASE_UI_LANGUAGE` to `zh-CN` or `en`. Off-screen UI checks simulate installation state and the document host. GPU checks use the local graphics device. Native menus, undo, slide-show input and multi-display placement still need checks in the target Office environment.
