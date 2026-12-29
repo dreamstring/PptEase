@@ -32,7 +32,7 @@ internal static class UiLanguage
         catch (System.Security.SecurityException) { }
         catch (UnauthorizedAccessException) { }
         // Tests must never depend on an open presentation. Normal launches prefer the host's actual UI language.
-        if (args.Any(a => a.EndsWith("-test", StringComparison.Ordinal))) return;
+        if (args.Contains("--shader-studio") || args.Any(a => a.EndsWith("-test", StringComparison.Ordinal))) return;
         int? pid = args.Length > 1 && args[0].StartsWith("--shader-", StringComparison.Ordinal) && int.TryParse(args[1], out int parsed) ? parsed : null;
         try
         {

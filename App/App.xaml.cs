@@ -28,10 +28,43 @@ public partial class App : Application
                 ShutdownMode=ShutdownMode.OnExplicitShutdown;
                 try{File.WriteAllText(e.Args[1]+".json",JsonSerializer.Serialize(ShapeSliderWindow.RenderControlGallery(e.Args[1])));Shutdown(0);}catch(Exception ex){File.WriteAllText(e.Args[1]+".json",JsonSerializer.Serialize(new{passed=false,error=ex.ToString()}));Shutdown(1);}return;
             }
+            if(e.Args.Length==2 && e.Args[0] is "--shader-editor-test" or "--setup-ui-test")
+            {
+                ShutdownMode=ShutdownMode.OnExplicitShutdown;
+                try
+                {
+                    bool setup = e.Args[0] == "--setup-ui-test";
+                    var result = setup ? await SetupWindow.TestAsync(e.Args[1]) : await ShaderComponentWindow.TestEditorAsync(e.Args[1]);
+                    bool passed=result.Values.All(value=>value);
+                    File.WriteAllText(setup ? e.Args[1] + ".json" : e.Args[1],JsonSerializer.Serialize(new {passed,checks=result}));
+                    Shutdown(passed?0:1);
+                }
+                catch(Exception ex)
+                {
+                    File.WriteAllText(e.Args[1] + (e.Args[0] == "--setup-ui-test" ? ".json" : ""), JsonSerializer.Serialize(new { passed=false, error=ex.ToString() }));
+                    Shutdown(1);
+                }
+                return;
+            }
             if(e.Args.Length==2&&e.Args[0]=="--shader-workspace-test")
             {
                 ShutdownMode=ShutdownMode.OnExplicitShutdown;
-                try{var editor=new ShaderComponentWindow(0,null){Left=-20000,Top=-20000,ShowActivated=false,ShowInTaskbar=false};editor.PrepareWorkspaceFixture();editor.Show();await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);RenderWindow(editor,e.Args[1]);editor.Width=editor.MinWidth;editor.Height=editor.MinHeight;await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);RenderWindow(editor,Path.ChangeExtension(e.Args[1],"minimum.png"));editor.Close();Shutdown(0);}
+                try
+                {
+                    var editor = ShaderComponentWindow.TestWindow(e.Args[1], false);
+                    editor.Show();
+                    await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                    var frame = await editor.SnapshotPreview();
+                    RenderWindow(editor,e.Args[1],frame);
+                    await editor.SnapshotProperties(e.Args[1],frame);
+                    editor.Width=952; editor.Height=625;
+                    await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                    RenderWindow(editor,Path.ChangeExtension(e.Args[1],"small.png"),frame);
+                    editor.Width=editor.MinWidth;editor.Height=editor.MinHeight;
+                    await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                    RenderWindow(editor,Path.ChangeExtension(e.Args[1],"minimum.png"),frame);
+                    editor.Close();Shutdown(0);
+                }
                 catch(Exception ex){File.WriteAllText(e.Args[1]+".error.txt",ex.ToString());Shutdown(1);}return;
             }
             if(e.Args.Length==2&&e.Args[0]=="--shader-gpu-surface-test")
@@ -92,6 +125,12 @@ public partial class App : Application
                     Shutdown(passed ? 0 : 1);
                 } catch (Exception ex) { File.WriteAllText(e.Args[1], JsonSerializer.Serialize(new { passed = false, error = ex.ToString() })); Shutdown(1); }
                 finally { renderer.Dispose(); }
+                return;
+            }
+            if (e.Args.Length == 1 && e.Args[0] == "--shader-studio")
+            {
+                MainWindow = new ShaderComponentWindow(0,null);
+                MainWindow.Show();
                 return;
             }
             if (e.Args.Length >= 2 && e.Args[0] == "--shader-component")
@@ -211,13 +250,25 @@ public partial class App : Application
         if (index >= 0 && index + 1 < args.Length) { var file = Path.GetFullPath(args[index + 1]); Directory.CreateDirectory(Path.GetDirectoryName(file)!); File.WriteAllText(file, json); }
         else { Directory.CreateDirectory(IntegrationInstaller.DataDirectory); File.WriteAllText(Path.Combine(IntegrationInstaller.DataDirectory, "last-command.json"), json); }
     }
-    private static void RenderWindow(Window window, string path)
+    internal static void RenderWindow(Window window, string path, (FrameworkElement Surface, BitmapSource Image)? preview=null)
     {
         window.UpdateLayout();
         var visual = (FrameworkElement)window.Content;
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(visual.ActualWidth), (int)Math.Ceiling(visual.ActualHeight), 96, 96, PixelFormats.Pbgra32);
         var drawing=new DrawingVisual();
-        using(var dc=drawing.RenderOpen())dc.DrawRectangle(new VisualBrush(visual){Stretch=Stretch.Fill},null,new Rect(0,0,visual.ActualWidth,visual.ActualHeight));
+        using(var dc=drawing.RenderOpen())
+        {
+            // Scrollable descendants can extend far outside the client area of a narrow window.
+            var bounds=new Rect(0,0,visual.ActualWidth,visual.ActualHeight);
+            dc.DrawRectangle(new VisualBrush(visual){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=bounds},null,bounds);
+            // A WPF VisualBrush cannot see the HWND. Render the same source at the paused time for layout tests.
+            if (preview is { } frame)
+            {
+                Point origin=frame.Surface.TranslatePoint(new Point(),visual);
+                var fit=DraftPreviewHost.FitPreview((int)frame.Surface.ActualWidth,(int)frame.Surface.ActualHeight,frame.Image.PixelWidth,frame.Image.PixelHeight);
+                dc.DrawImage(frame.Image,new Rect(origin.X+fit.X,origin.Y+fit.Y,fit.Width,fit.Height));
+            }
+        }
         bitmap.Render(drawing);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = File.Create(path); encoder.Save(stream);

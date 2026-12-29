@@ -42,7 +42,7 @@ internal static class MaintenanceDeployment
         using var existing = root.OpenSubKey(UninstallKey);
         if (existing != null && Convert.ToInt32(existing.GetValue("PptEaseOwned", 0)) != 1) throw new InvalidOperationException(global::PptEase.Localization.L.T("同名维护入口不属于本软件。"));
         using var key = root.CreateSubKey(UninstallKey);
-        key.SetValue("PptEaseOwned", 1); key.SetValue("DisplayName", global::PptEase.Localization.L.T("PPT 增强")); key.SetValue("DisplayVersion", "0.1");
+        key.SetValue("PptEaseOwned", 1); key.SetValue("DisplayName", global::PptEase.Localization.L.T("PPT 增强")); key.SetValue("DisplayVersion", SetupState.VersionLabel);
         key.SetValue("InstallLocation", Path.GetDirectoryName(exe)!); key.SetValue("DisplayIcon", exe);
         key.SetValue("UninstallString", "\"" + exe + "\" --uninstall"); key.SetValue("ModifyPath", "\"" + exe + "\" --setup");
         key.SetValue("NoModify", 0); key.SetValue("NoRepair", 0);

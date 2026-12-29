@@ -70,11 +70,12 @@ namespace PptEase.Host
         {
             CancelColorMode(global::PptEase.Localization.L.T("切换为原生吸管"));
             List<ShapeHandle> all = GetShapes();
-            List<string> keys = explicitKeys != null && explicitKeys.Count > 0 ? explicitKeys.Distinct().ToList() : SelectedKeys();
+            var nativeSelection = SelectedKeys((object)app.ActiveWindow.Selection, all);
+            List<string> keys = explicitKeys != null && explicitKeys.Count > 0 ? explicitKeys.Distinct().ToList() : nativeSelection;
             List<ShapeHandle> selected = keys.Select(k => all.FirstOrDefault(h => h.Key == k)).ToList();
             if (selected.Any(h => h == null)) throw new InvalidOperationException(global::PptEase.Localization.L.T("选区已过期，请刷新后重试。"));
             // Preserve a live text range when the manager refers to the same native selection.
-            bool sameSelection = new HashSet<string>(keys).SetEquals(SelectedKeys());
+            bool sameSelection = new HashSet<string>(keys).SetEquals(nativeSelection);
             bool textSelection = (int)app.ActiveWindow.Selection.Type == 3 && sameSelection;
             if (selected.Count == 0 && !textSelection) throw new InvalidOperationException(global::PptEase.Localization.L.T("请先选中文字、文本框、形状或线条。"));
             string command = textSelection ? "EyedropperFillText" : NativePickCommand(selected);

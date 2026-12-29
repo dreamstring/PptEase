@@ -34,31 +34,28 @@ public static class ColorProtocolTests
             app.ActiveWindow.View.Slide.Shapes.Items.Add(source); app.ActiveWindow.View.Slide.Shapes.Items.Add(target);
             typeof(Connect).GetField("app", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(host, app);
             string[] keys = Keys(host);
-            Call(host, "applyColor", Source(keys[0]));
-            Assert(Mode(host) == "ApplyNextSelection" && target.Fill.ForeColor.RGB == 0x996633, "color brush arms without painting unrelated targets");
-            app.ActiveWindow.Selection.ShapeRange.Items.Add(source); Change(host, app.ActiveWindow.Selection);
-            Assert(Mode(host) == "ApplyNextSelection", "same source selection does not consume one-shot brush");
-            app.ActiveWindow.Selection.ShapeRange.Items.Clear(); app.ActiveWindow.Selection.ShapeRange.Items.Add(target); Change(host, app.ActiveWindow.Selection);
-            Assert(Mode(host) == "Idle" && target.Fill.ForeColor.RGB == source.Fill.ForeColor.RGB && app.UndoEntries == 1, "next selection receives source fill with one undo boundary");
-            source.Fill.ForeColor.RGB = 0x00bb66; Call(host, "applyColor", Source(keys[0])); target.Locked = -1; Change(host, app.ActiveWindow.Selection);
-            Assert(Mode(host) == "Idle" && target.Fill.ForeColor.RGB != source.Fill.ForeColor.RGB, "locked target is refused and brush exits without unlocking");
-            target.Locked = 0; Call(host, "applyColor", Source(keys[0])); app.ActiveWindow.View.Slide.SlideID++; Change(host, app.ActiveWindow.Selection);
-            Assert(Mode(host) == "Idle", "page switch cancels color brush");
-            keys = Keys(host); Call(host, "applyColor", Source(keys[0])); Call(host, "cancelColor", new Dictionary<string, object>());
-            Assert(Mode(host) == "Idle", "explicit cancel clears color mode");
-            source.ShapeType = 17; source.TextFrame.TextRange.Font.Color.RGB = 0x123abc; source.Fill.ForeColor.RGB = 0x888888;
-            target.ShapeType = 9; target.Line.ForeColor.RGB = 0x000000;
-            Call(host, "applyColor", Source(keys[0])); Change(host, app.ActiveWindow.Selection);
-            Assert(target.Line.ForeColor.RGB == 0x123abc && source.Fill.ForeColor.RGB == 0x888888, "textbox source uses font color and line target uses line color");
-            target.ShapeType = 17; target.TextFrame.TextRange.Font.Color.RGB = 0x111111;
-            target.TextFrame.TextRange.Fragment = new FakeTextRange(target.TextFrame) { Start = 2, Length = 2 };
-            target.TextFrame.TextRange.Fragment.Font.Color.RGB = 0x333333;
-            app.ActiveWindow.Selection.Type = 3; app.ActiveWindow.Selection.TextRange = target.TextFrame.TextRange.Fragment;
-            Call(host, "applyColor", Source(keys[0])); Change(host, app.ActiveWindow.Selection);
-            Assert(target.TextFrame.TextRange.Fragment.Font.Color.RGB == 0x123abc && target.TextFrame.TextRange.Font.Color.RGB == 0x111111, "text target writes exact Start/Length range without changing whole textbox");
-            app.ActiveWindow.Selection.Type = 2;
+            bool removed = false;
+            try { Call(host, "applyColor", Source(keys[0])); }
+            catch (InvalidOperationException) { removed = true; }
+            app.ActiveWindow.Selection.ShapeRange.Items.Add(target);
+            Change(host, app.ActiveWindow.Selection);
+            Assert(removed && Mode(host) == "Idle" && target.Fill.ForeColor.RGB == 0x996633 && app.UndoEntries == 0,
+                "removed brush command cannot arm or mutate the next selection");
+            Call(host, "cancelColor", new Dictionary<string,object>());
+            Assert(Mode(host)=="Idle", "cancel remains safe with no brush active");
             app.ActiveWindow.Selection.ShapeRange.Items.Clear();
+            bool empty=false;
+            try { Call(host, "pickColor", new Dictionary<string, object>()); }
+            catch (InvalidOperationException) { empty = true; }
+            Assert(empty && app.CommandBars.LastCommand == null, "empty selection cannot start a native command");
+            target.ShapeType=9;
             app.ActiveWindow.Selection.ShapeRange.Items.Add(source);
+            app.ActiveWindow.Selection.ShapeRange.Items.Add(target);
+            bool mixed=false;
+            try { Call(host, "pickColor", new Dictionary<string, object>()); }
+            catch (InvalidOperationException) { mixed = true; }
+            Assert(mixed && app.CommandBars.LastCommand == null, "mixed color channels are refused without changing selection");
+            app.ActiveWindow.Selection.ShapeRange.Items.Remove(target);
             source.ShapeType = 1;
             Call(host, "pickColor", new Dictionary<string, object>());
             Assert(app.CommandBars.LastCommand == "EyedropperFill", "shape invokes native fill eyedropper");
@@ -78,7 +75,7 @@ public static class ColorProtocolTests
             try { Call(host, "pickColor", new Dictionary<string, object>()); }
             catch (InvalidOperationException) { refused = true; }
             Assert(refused, "disabled native command gives an explicit error");
-            Console.WriteLine("Routing tests use fake COM objects; real native eyedropper interaction requires user acceptance."); return 0;
+            Console.WriteLine("Routing tests use simulated COM objects."); return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }

@@ -14,6 +14,8 @@ namespace PptEase.Shader
         public int Height { get; set; }
         public int FramesPerSecond { get; set; }
         public bool AutoPlay { get; set; }
+        // Missing on older slides, where the native cover is frame zero.
+        public double CoverTimeSeconds { get; set; }
         public string Reentry { get; set; }
         public Dictionary<string, float> Parameters { get; set; }
         public List<ShaderTexture> Textures { get; set; }
@@ -34,6 +36,8 @@ namespace PptEase.Shader
             if (String.IsNullOrWhiteSpace(Source) || Source.Length > 262144) throw new InvalidDataException(global::PptEase.Localization.L.T("Shader 源码为空或超过限制。"));
             if (Width < 16 || Height < 16 || Width > 2048 || Height > 2048 || FramesPerSecond < 1 || FramesPerSecond > 60)
                 throw new InvalidDataException(global::PptEase.Localization.L.T("Shader 分辨率或帧率超出范围。"));
+            if (Double.IsNaN(CoverTimeSeconds) || CoverTimeSeconds < 0 || CoverTimeSeconds > Single.MaxValue)
+                throw new InvalidDataException(global::PptEase.Localization.L.T("封面时间无效。"));
             if (Reentry != "restart" && Reentry != "resume") throw new InvalidDataException(global::PptEase.Localization.L.T("未知的再次进入行为。"));
             if (Parameters == null || Parameters.Count > 64 || Textures == null || Textures.Count > 8) throw new InvalidDataException(global::PptEase.Localization.L.T("Shader 参数或纹理数量超出限制。"));
             foreach (var parameter in Parameters)
@@ -65,6 +69,7 @@ namespace PptEase.Shader
     }
     public sealed class ShaderTexture
     {
+        public ShaderTexture() { Name = Mime = Data = String.Empty; }
         public string Name { get; set; }
         public string Mime { get; set; }
         public string Data { get; set; }

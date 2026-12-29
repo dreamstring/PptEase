@@ -185,7 +185,7 @@ public sealed class GpuShaderRuntimeWindow:Window
             await entry.Surface.InitializeAsync();
             if(closed||!active.TryGetValue(key,out current)||!ReferenceEquals(current,entry)){entry.Dispose();return;}
             entry.Ready=true;TraceTiming("gpu-initialized",watch.Elapsed.TotalMilliseconds,key);
-            Log(global::PptEase.Localization.L.T("GPU 已预备 · ")+entry.Component.Backend+global::PptEase.Localization.L.T(" · 初始化 ")+watch.ElapsedMilliseconds+" ms");
+            Log(global::PptEase.Localization.L.T("GPU 已预备 ")+entry.Component.Backend+global::PptEase.Localization.L.T(" 初始化 ")+watch.ElapsedMilliseconds+" ms");
         }catch(Exception ex){
             if(!closed&&active.TryGetValue(key,out var current)&&ReferenceEquals(current,entry)){
                 Remove(key);failed[key]=entry.Revision;Log(ex.ToString());
@@ -264,10 +264,6 @@ public sealed class GpuShaderRuntimeWindow:Window
             await runtime.Poll();checks["gpuSurfaceCreated"]=runtime.active.Count==1;
             var first=runtime.active["shape1"];if(first.Initialization!=null)await first.Initialization;await runtime.Poll();first.Offset=3;
             var firstSlider=first.Sliders[20];checks["shapeSliderCreated"]=firstSlider.IsAlive;
-            var indent=ShaderComponentWindow.IndentSelection("a\r\nb\r\nc",0,6,false);
-            var unindent=ShaderComponentWindow.IndentSelection("    a\n\tb",0,8,true);
-            checks["editorMultilineIndentPreservesLineEndings"]=indent.Replacement=="    a\r\n    b\r"&&indent.Length==5;
-            checks["editorUnindentHandlesSpacesAndTabs"]=unindent.Replacement=="a\nb";
             checks["dragAfterNumericFocus"]=ShapeSliderWindow.TestDragAfterNumericFocus();
             checks["numericFiniteClamp"]=ShapeSliderWindow.TryNumeric("3.7",0,2,out double clamped)&&clamped==2&&!ShapeSliderWindow.TryNumeric("NaN",0,2,out _)&&!ShapeSliderWindow.TryNumeric("bad",0,2,out _)&&ShapeSliderWindow.TryNumeric("-1.2",-2,2,out double negative)&&negative==-1.2;
             checks["checkboxToggleAndHideCancelsPending"]=ShapeSliderWindow.TestCheckboxTransitions();

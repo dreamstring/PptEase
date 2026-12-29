@@ -13,11 +13,10 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Reflection;
-using System.Security;
 
 [assembly: ComVisible(false)]
-[assembly: System.Reflection.AssemblyVersion("0.1.*")]
-[assembly: System.Reflection.AssemblyFileVersion("0.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.2.*")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.0.0")]
 
 namespace PptEase.Host
 {
@@ -81,7 +80,7 @@ namespace PptEase.Host
                 SetupTemplateStyles(); SetupPageObjects(); SetupShaderRuntime();
                 pipeThread = new Thread(PipeLoop) { IsBackground = true, Name = "PptEase host pipe" };
                 pipeThread.Start();
-                Log("connected version=0.1.0 pid=" + Process.GetCurrentProcess().Id);
+                Log("connected version=" + Assembly.GetExecutingAssembly().GetName().Version + " pid=" + Process.GetCurrentProcess().Id);
             }
             catch (Exception ex) { connectionError = ex.Message; Log("connect-error " + ex); }
         }
@@ -103,22 +102,26 @@ namespace PptEase.Host
             try { if (app != null && rightClickHandler != null) ComEventsHelper.Remove((object)app, EApplication, 2002, rightClickHandler); } catch { }
             lock (pipeGate) { try { if (activePipe != null) activePipe.Dispose(); } catch { } activePipe = null; }
             try { if (dispatcher != null) dispatcher.Dispose(); } catch { }
-            dispatcher = null; ribbon = null; app = null; contextKeys.Clear();
+            dispatcher = null; ribbon = null; app = null; contextKeys.Clear(); objectBatches.Clear();
             Log("disconnected");
         }
 
         public string GetCustomUI(string ribbonId)
         {
             string[] menus = { "ContextMenuFrame", "ContextMenuShape", "ContextMenuPicture", "ContextMenuObjectsGroup", "ContextMenuShapeConnector", "ContextMenuShapeFreeform" };
-            StringBuilder x = new StringBuilder("<customUI xmlns=\"http://schemas.microsoft.com/office/2009/07/customui\" onLoad=\"RibbonLoaded\"><ribbon><tabs><tab id=\"PptEaseTab\" label=\"PPT 增强\"><group id=\"PptEaseSelectGroup\" label=\"对象与选择\"><button id=\"peLock\" label=\"锁定所选\" size=\"large\" imageMso=\"LockObject\" onAction=\"LockSelection\"/><button id=\"peUnlock\" label=\"解锁对象\" size=\"large\" imageMso=\"UnlockObject\" onAction=\"UnlockSelection\"/><dynamicMenu id=\"PptEaseLockedList\" label=\"本页锁定对象\" size=\"large\" invalidateContentOnDrop=\"true\" getContent=\"GetLockedMenu\"/><button id=\"peHide\" label=\"隐藏所选\" size=\"large\" imageMso=\"HideSlide\" onAction=\"HideSelection\"/><dynamicMenu id=\"PptEaseHiddenList\" label=\"本页隐藏对象\" size=\"large\" imageMso=\"SelectionPane\" invalidateContentOnDrop=\"true\" getContent=\"GetHiddenMenu\"/></group><group id=\"peColorGroup\" label=\"取色\"><button id=\"pePickColor\" label=\"智能取色\" size=\"large\" imageMso=\"ShapeFillColorPicker\" onAction=\"PickColor\"/></group><group id=\"PptEaseAppGroup\" label=\"增强工具\"><button id=\"PptEaseManager\" label=\"打开管理器\" size=\"large\" onAction=\"OpenManager\"/></group></tab></tabs></ribbon><contextMenus>");
-            x.Replace("<group id=\"PptEaseAppGroup\"", "<group id=\"peCanvasGroup\" label=\"自由画布\"><toggleButton id=\"peCanvasMode\" label=\"自由画布\" size=\"large\" imageMso=\"ZoomDialog\" getPressed=\"GetCanvasPressed\" onAction=\"ToggleCanvas\" screentip=\"空格或中键拖动；滚轮平移；Ctrl滚轮以鼠标缩放\"/><button id=\"peCanvasFit\" label=\"居中适配\" imageMso=\"ZoomFitToWindow\" onAction=\"FitCanvas\"/></group><group id=\"PptEaseAppGroup\"");
-            x.Replace("label=\"打开管理器\"", "label=\"安装与维护\"");
-            x.Replace("<group id=\"PptEaseAppGroup\"", "<group id=\"peDocumentStyles\" label=\"文档字体与配色\"><button id=\"peTightenText\" label=\"收紧文本框\" size=\"large\" imageMso=\"TextBoxInsert\" onAction=\"TightenTextBoxes\" screentip=\"单行收紧宽高，多行保留宽度；文字位置不变\"/><button id=\"peSaveDocumentTheme\" label=\"文档颜色存为主题\" size=\"large\" imageMso=\"ShapeFillColorPicker\" onAction=\"SaveDocumentThemeColors\" screentip=\"提取本文档文字、形状及渐变色标，最多12种颜色\"/><dynamicMenu id=\"peThemeColors\" label=\"主题颜色\" size=\"large\" invalidateContentOnDrop=\"true\" getContent=\"GetThemeColors\"/><dynamicMenu id=\"peDocumentFonts\" label=\"本文档字体\" size=\"large\" invalidateContentOnDrop=\"true\" getContent=\"GetDocumentFonts\"/></group><group id=\"PptEaseAppGroup\"");
-            x.Replace("<group id=\"PptEaseAppGroup\"", "<group id=\"peTemplateGroup\" label=\"模板页\"><button id=\"peMarkPageObject\" label=\"标记为页面对象\" imageMso=\"SlideMasterInsertLayout\" onAction=\"MarkPageObject\"/><button id=\"peFillPageObjects\" label=\"补齐页面对象\" imageMso=\"SlideLayoutGallery\" onAction=\"FillPageObjects\"/><button id=\"peUnmarkPageObject\" label=\"取消生成标记\" imageMso=\"MasterViewClose\" onAction=\"UnmarkPageObject\"/><button id=\"peSetTemplate\" label=\"设本页为模板\" onAction=\"SetTemplateSlide\"/><button id=\"peClearTemplate\" label=\"取消模板页\" getVisible=\"GetTemplateVisible\" onAction=\"ClearTemplateSlide\"/><dynamicMenu id=\"peTemplateStyles\" label=\"模板样式\" size=\"large\" getVisible=\"GetTemplateVisible\" invalidateContentOnDrop=\"true\" getContent=\"GetTemplateStyles\"/></group><group id=\"PptEaseAppGroup\"");
+            string layout;
+            using (var stream = typeof(Connect).Assembly.GetManifestResourceStream("PptEase.Ribbon.xml"))
+            using (var reader = new StreamReader(stream, Encoding.UTF8))
+                layout = reader.ReadToEnd();
+            var x = new StringBuilder();
             for (int i = 0; i < menus.Length; i++)
-                x.Append("<contextMenu idMso=\"").Append(menus[i]).Append("\"><dynamicMenu id=\"PptEaseContext").Append(i).Append("\" label=\"PPT 增强：管理锁定对象\" invalidateContentOnDrop=\"true\" getContent=\"GetLockedMenu\"/></contextMenu>");
-            x.Replace("<group id=\"PptEaseAppGroup\"", "<group id=\"peShaderGroup\" label=\"Shader 组件\"><button id=\"peInsertShader\" label=\"插入 Shader\" imageMso=\"ShapeFillColorPicker\" onAction=\"InsertShaderComponent\"/><menu id=\"peControlPalette\" label=\"插入交互控件\" imageMso=\"ShapeRectangle\" itemSize=\"large\"><button id=\"peShapePad\" label=\"方形坐标\" imageMso=\"ShapeRectangle\" onAction=\"InsertShapePad\"/><button id=\"peShapeDisk\" label=\"圆盘\" description=\"同时控制两个参数，圆内自由拖动\" imageMso=\"ShapeOval\" onAction=\"InsertShapeDisk\"/><button id=\"peShapeSlider\" label=\"滑块\" description=\"连续调整一个数值参数\" imageMso=\"ShapeRectangle\" onAction=\"InsertShapeSlider\"/><button id=\"peShapeCheckbox\" label=\"复选框\" description=\"点击切换关闭与开启值\" getImage=\"GetCheckboxIcon\" onAction=\"InsertShapeCheckbox\"/></menu><button id=\"peEditShader\" label=\"编辑 Shader\" imageMso=\"ApplicationOptionsDialog\" onAction=\"EditShaderComponent\"/></group><group id=\"PptEaseAppGroup\"");
-            return CompleteRibbonIcons(x.Append("</contextMenus></customUI>").ToString());
+            {
+                x.Append("<contextMenu idMso=\"").Append(menus[i]).Append("\">");
+                if (menus[i] == "ContextMenuShape" || menus[i] == "ContextMenuFrame" || menus[i] == "ContextMenuPicture")
+                    x.Append("<button id=\"peEditShaderContext").Append(i).Append("\" label=\"编辑 Shader\" imageMso=\"ApplicationOptionsDialog\" getVisible=\"IsShaderContext\" onAction=\"EditShaderComponent\"/>");
+                x.Append("<dynamicMenu id=\"PptEaseContext").Append(i).Append("\" label=\"PPT 增强：管理锁定对象\" invalidateContentOnDrop=\"true\" getContent=\"GetLockedMenu\"/></contextMenu>");
+            }
+            return CompleteRibbonIcons(layout.Replace("<contextMenus/>", "<contextMenus>" + x + "</contextMenus>"));
         }
 
         public void RibbonLoaded(object ribbonUI) { ribbon = ribbonUI; Log("ribbon-loaded"); }
@@ -128,7 +131,7 @@ namespace PptEase.Host
             RibbonAction(delegate
             {
                 List<ShapeHandle> all = GetShapes();
-                HashSet<string> selected = new HashSet<string>(SelectedKeys());
+                HashSet<string> selected = new HashSet<string>(SelectedKeys((object)app.ActiveWindow.Selection, all));
                 List<string> selectedLocked = all.Where(h => selected.Contains(h.Key) && ReadLocked(h.Shape)).Select(h => h.Key).ToList();
                 if (selectedLocked.Count > 0) { SetLocked(selectedLocked, false); return; }
                 // A native-locked object may not be selectable. QAT still has a useful,
@@ -146,7 +149,8 @@ namespace PptEase.Host
         {
             ContextMenuStrip menu = new ContextMenuStrip { ShowImageMargin = false };
             menu.Items.Add(new ToolStripMenuItem(global::PptEase.Localization.L.T("选择要解锁的对象（当前页）")) { Enabled = false });
-            List<ShapeHandle> locked = all.Where(h => ReadLocked(h.Shape)).ToList();
+            var locked = ListObjects(all, false);
+            var labels = ObjectLabels(locked);
             if (locked.Count == 0) { menu.Items.Add(new ToolStripMenuItem(global::PptEase.Localization.L.T("本页没有锁定对象")) { Enabled = false }); return menu; }
             List<ShapeHandle> recent = DateTime.UtcNow - lastRightClickAt < TimeSpan.FromSeconds(5)
                 ? locked.Where(h => contextKeys.Contains(h.Key)).ToList() : new List<ShapeHandle>();
@@ -154,33 +158,18 @@ namespace PptEase.Host
             {
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add(new ToolStripMenuItem(global::PptEase.Localization.L.T("最近右键事件的锁定目标")) { Enabled = false });
-                foreach (ShapeHandle h in recent.Take(80)) AddUnlockChoice(menu, h);
+                AddUnlockChoices(menu, recent, labels);
             }
             List<ShapeHandle> remaining = locked.Where(h => !recent.Contains(h)).ToList();
             if (remaining.Count > 0)
             {
                 menu.Items.Add(new ToolStripSeparator());
                 if (recent.Count > 0) menu.Items.Add(new ToolStripMenuItem(global::PptEase.Localization.L.T("本页其他锁定对象")) { Enabled = false });
-                foreach (ShapeHandle h in remaining.Take(80)) AddUnlockChoice(menu, h);
-            }
-            if (recent.Count > 80 || remaining.Count > 80)
-            {
-                menu.Items.Add(new ToolStripSeparator());
-                ToolStripMenuItem more = new ToolStripMenuItem(global::PptEase.Localization.L.T("更多对象…打开管理器"));
-                more.Click += delegate { OpenManager(null); };
-                menu.Items.Add(more);
+                AddUnlockChoices(menu, remaining, labels);
             }
             return menu;
         }
 
-        private void AddUnlockChoice(ContextMenuStrip menu, ShapeHandle h)
-        {
-            string key = h.Key;
-            string name = SafeString(delegate { return (string)h.Shape.Name; }, global::PptEase.Localization.L.T("对象 ") + h.Id);
-            ToolStripMenuItem item = new ToolStripMenuItem(global::PptEase.Localization.L.T("解锁：") + new String(' ', Math.Min(h.Depth, 8) * 2) + name) { Tag = key };
-            item.Click += delegate { RibbonAction(delegate { SetLocked(new List<string> { key }, false); }); };
-            menu.Items.Add(item);
-        }
         public void UnlockTagged(object control) { RibbonAction(delegate { dynamic c = control; SetLocked(new List<string> { (string)c.Tag }, false); }); }
 
         public void OpenManager(object control)
@@ -206,37 +195,6 @@ namespace PptEase.Host
             // Avoid a startup pipe round trip (especially while Office is entering a slide show).
             start.EnvironmentVariables["PPTEASE_HOST_UI_LANGUAGE"] = global::PptEase.Localization.L.Language;
             return start;
-        }
-
-        public string GetLockedMenu(object control)
-        {
-            string prefix = "PptEaseMenu";
-            try { dynamic c = control; prefix += Convert.ToString(c.Id); } catch { }
-            prefix = new string(prefix.Where(ch => Char.IsLetterOrDigit(ch) || ch == '_').ToArray());
-            StringBuilder x = new StringBuilder("<menu xmlns=\"http://schemas.microsoft.com/office/2009/07/customui\">");
-            try
-            {
-                List<ShapeHandle> all = GetShapes();
-                List<ShapeHandle> locked = all.Where(h => ReadLocked(h.Shape)).Take(80).ToList();
-                List<ShapeHandle> hit = locked.Where(h => contextKeys.Contains(h.Key)).ToList();
-                int index = 0;
-                if (hit.Count > 0)
-                {
-                    x.Append("<menuSeparator id=\"").Append(prefix).Append("HitHeading\" title=\"右键事件目标\"/>");
-                    foreach (ShapeHandle h in hit) MenuButton(x, h, prefix, ref index);
-                    x.Append("<menuSeparator id=\"").Append(prefix).Append("AllHeading\" title=\"本页其他锁定对象\"/>");
-                }
-                foreach (ShapeHandle h in locked.Where(h => !hit.Contains(h))) MenuButton(x, h, prefix, ref index);
-                if (index == 0) x.Append("<button id=\"").Append(prefix).Append("None\" label=\"本页没有锁定对象\" enabled=\"false\"/>");
-            }
-            catch (Exception ex) { Log("menu-error " + ex); x.Append("<button id=\"").Append(prefix).Append("Error\" label=\"当前视图不可用，请打开普通编辑视图\" enabled=\"false\"/>"); }
-            return CompleteRibbonIcons(x.Append("</menu>").ToString());
-        }
-
-        private static void MenuButton(StringBuilder x, ShapeHandle h, string prefix, ref int index)
-        {
-            string label = global::PptEase.Localization.L.T("解锁：") + SafeString(delegate { return (string)h.Shape.Name; }, global::PptEase.Localization.L.T("对象 ") + h.Id);
-            x.Append("<button id=\"").Append(prefix).Append("UnlockItem").Append(index++).Append("\" label=\"").Append(SecurityElement.Escape(label)).Append("\" tag=\"").Append(SecurityElement.Escape(h.Key)).Append("\" onAction=\"UnlockTagged\"/>");
         }
 
         private void OnBeforeRightClick(object selection, ref bool cancel)
@@ -281,7 +239,13 @@ namespace PptEase.Host
                                     Dictionary<string, object> request = json.Deserialize<Dictionary<string, object>>(line);
                                     if (request == null) throw new InvalidOperationException(global::PptEase.Localization.L.T("请求不能为空。"));
                                     request.TryGetValue("id", out id);
-                                    object result = OnSta(delegate { return HandleRequest(request); });
+                                    // A language/build check uses only process-local data. Never queue
+                                    // it behind a modal Office dialog or enumerate the active slide.
+                                    object operation;
+                                    request.TryGetValue("op", out operation);
+                                    object result = (operation as string) == "uiLanguage"
+                                        ? ConnectionInfo()
+                                        : OnSta(delegate { return HandleRequest(request); });
                                     writer.WriteLine(json.Serialize(new { id = id, ok = true, result = result, error = (string)null }));
                                 }
                                 catch (Exception ex) { writer.WriteLine(json.Serialize(new { id = id, ok = false, result = (object)null, error = Friendly(ex) })); }
@@ -315,6 +279,16 @@ namespace PptEase.Host
             return value;
         }
 
+        private object ConnectionInfo()
+        {
+            return new
+            {
+                language = global::PptEase.Localization.L.Language,
+                HostBuild = Assembly.GetExecutingAssembly().GetName().Version.ToString(),
+                IntegrationLoaded = !stopping
+            };
+        }
+
         private object HandleRequest(Dictionary<string, object> request)
         {
             object opValue; request.TryGetValue("op", out opValue);
@@ -324,7 +298,7 @@ namespace PptEase.Host
             if (payload == null) payload = new Dictionary<string, object>();
             switch (op)
             {
-                case "uiLanguage": return new { language = global::PptEase.Localization.L.Language };
+                case "uiLanguage": return ConnectionInfo();
                 case "status": case "snapshot": return Snapshot();
                 case "lock": SetLocked(ReadKeys(payload), true); return Snapshot();
                 case "unlock": SetLocked(ReadKeys(payload), false); return Snapshot();
@@ -361,8 +335,9 @@ namespace PptEase.Host
                     name = (string)pres.Name;
                     dynamic slide = app.ActiveWindow.View.Slide;
                     slideIndex = (int)slide.SlideIndex;
-                    HashSet<string> selected = new HashSet<string>(SelectedKeys());
-                    foreach (ShapeHandle h in GetShapes()) shapes.Add(new { Id = h.Id, SlideId = h.SlideId, Name = SafeString(delegate { return (string)h.Shape.Name; }, global::PptEase.Localization.L.T("对象")), Type = TypeName((int)h.Shape.Type), Locked = ReadLocked(h.Shape), Visible = (int)h.Shape.Visible != 0, Key = h.Key, Selected = selected.Contains(h.Key), Depth = h.Depth });
+                    var all = GetShapes();
+                    HashSet<string> selected = new HashSet<string>(SelectedKeys((object)app.ActiveWindow.Selection, all));
+                    foreach (ShapeHandle h in all) shapes.Add(new { Id = h.Id, SlideId = h.SlideId, Name = SafeString(delegate { return (string)h.Shape.Name; }, global::PptEase.Localization.L.T("对象")), Type = TypeName((int)h.Shape.Type), Locked = ReadLocked(h.Shape), Visible = (int)h.Shape.Visible != 0, Key = h.Key, Selected = selected.Contains(h.Key), Depth = h.Depth });
                 }
             }
             catch (Exception ex) { status = global::PptEase.Localization.L.T("请切换到普通编辑视图：") + Friendly(ex); }
@@ -395,50 +370,29 @@ namespace PptEase.Host
         }
 
         private List<string> SelectedKeys() { return SelectedKeys((object)app.ActiveWindow.Selection); }
-        private List<string> SelectedKeys(object selection)
+        private List<string> SelectedKeys(object selection, List<ShapeHandle> available = null)
         {
             List<string> result = new List<string>();
             try
             {
                 dynamic selected = selection;
-                List<ShapeHandle> all = GetShapes();
+                var all = available ?? GetShapes();
+                // A child ID is not necessarily unique across groups. Only accept
+                // unambiguous matches and reject an incomplete selection as a whole.
+                var byId = all.ToLookup(h => h.Id);
                 dynamic range = selected.ShapeRange;
-                for (int i = 1; i <= Math.Min((int)range.Count, 1000); i++)
+                int count = (int)range.Count;
+                if (count > 1000) return result;
+                for (int i = 1; i <= count; i++)
                 {
                     dynamic shape = range.Item(i); int id = (int)shape.Id;
-                    List<ShapeHandle> matches = all.Where(h => h.Id == id).ToList();
-                    if (matches.Count == 1) result.Add(matches[0].Key);
+                    var matches = byId[id];
+                    if (matches.Count() != 1) return new List<string>();
+                    result.Add(matches.Single().Key);
                 }
             }
-            catch { }
+            catch { result.Clear(); }
             return result.Distinct().ToList();
-        }
-
-        private void SetLocked(List<string> keys, bool value)
-        {
-            if (keys.Count == 0) throw new InvalidOperationException(global::PptEase.Localization.L.T("请先选择对象，或从本页锁定对象列表选择解锁目标。"));
-            Dictionary<string, ShapeHandle> all = GetShapes().ToDictionary(h => h.Key);
-            List<ShapeHandle> targets = new List<ShapeHandle>();
-            foreach (string key in keys.Distinct()) { ShapeHandle h; if (!all.TryGetValue(key, out h)) throw new InvalidOperationException(global::PptEase.Localization.L.T("目标已过期或文稿/页面已切换，请刷新对象列表。")); targets.Add(h); }
-            List<KeyValuePair<ShapeHandle, bool>> changed = new List<KeyValuePair<ShapeHandle, bool>>();
-            try
-            {
-                app.StartNewUndoEntry();
-                foreach (ShapeHandle h in targets)
-                {
-                    bool old = ReadLocked(h.Shape); if (old == value) continue;
-                    h.Shape.Locked = value ? -1 : 0;
-                    changed.Add(new KeyValuePair<ShapeHandle, bool>(h, old));
-                    if (ReadLocked(h.Shape) != value) throw new InvalidOperationException(global::PptEase.Localization.L.T("宿主未应用该对象的锁定状态。"));
-                }
-                if (ribbon != null) ribbon.Invalidate();
-                Log((value ? "lock" : "unlock") + " changed=" + changed.Count);
-            }
-            catch
-            {
-                foreach (KeyValuePair<ShapeHandle, bool> item in changed.AsEnumerable().Reverse()) { try { item.Key.Shape.Locked = item.Value ? -1 : 0; } catch { } }
-                throw;
-            }
         }
 
         private void SelectShape(string key)
@@ -489,8 +443,3 @@ namespace PptEase.Host
         private sealed class ShapeHandle { public dynamic Shape; public int Id; public int SlideId; public string Key; public int Depth; }
     }
 }
-
-
-
-
-

@@ -14,7 +14,11 @@ namespace PptEase.Shader
         public const int ChunkCharacters = 200;
         public const string ManifestKey = "PPTEASE_SHADER";
 
+#if NET
+        public static void Write(string json, Func<string, string> read, Action<string, string> write, Action<string>? remove = null)
+#else
         public static void Write(string json, Func<string, string> read, Action<string, string> write, Action<string> remove = null)
+#endif
         {
             string previous = read(ManifestKey);
             byte[] plain = new UTF8Encoding(false, true).GetBytes(json);
@@ -48,7 +52,11 @@ namespace PptEase.Shader
             }
         }
 
+#if NET
+        public static string? Read(Func<string, string> read)
+#else
         public static string Read(Func<string, string> read)
+#endif
         {
             string manifest = read(ManifestKey);
             if (String.IsNullOrEmpty(manifest)) return null;

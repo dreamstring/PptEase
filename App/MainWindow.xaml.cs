@@ -40,10 +40,10 @@ public partial class MainWindow : Window
         var selectedKeys = SelectedShapes.Select(s => s.Key).ToHashSet();
         _hostConnected = snapshot.Connected;
         _integrationLoaded = snapshot.IntegrationLoaded;
-        ConnectionText.Text = snapshot.IntegrationLoaded ? global::PptEase.Localization.L.T("已连接 PowerPoint") : snapshot.Connected ? global::PptEase.Localization.L.T("PowerPoint 已运行 · 增强未加载") : global::PptEase.Localization.L.T("尚未连接 PowerPoint");
+        ConnectionText.Text = snapshot.IntegrationLoaded ? global::PptEase.Localization.L.T("已连接 PowerPoint") : snapshot.Connected ? global::PptEase.Localization.L.T("PowerPoint 已启动，加载项尚未连接") : global::PptEase.Localization.L.T("尚未连接 PowerPoint");
         ConnectionDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(snapshot.IntegrationLoaded ? "#4C8C61" : snapshot.Connected ? "#B88635" : "#9AA3AD"));
         PresentationLabel.Text = string.IsNullOrWhiteSpace(snapshot.PresentationName) ? global::PptEase.Localization.L.T("打开 PowerPoint 后点击刷新") : snapshot.PresentationName;
-        SlideLabel.Text = snapshot.SlideIndex > 0 ? global::PptEase.Localization.L.F("第 {0} 页 · 当前活动幻灯片", (object)(snapshot.SlideIndex)) : global::PptEase.Localization.L.T("尚无活动幻灯片");
+        SlideLabel.Text = snapshot.SlideIndex > 0 ? global::PptEase.Localization.L.F("当前为第 {0} 页", (object)(snapshot.SlideIndex)) : global::PptEase.Localization.L.T("尚无活动幻灯片");
         HostVersionLabel.Text = snapshot.Connected ? snapshot.HostVersion : global::PptEase.Localization.L.T("未连接");
         IntegrationLabel.Text = snapshot.IntegrationLoaded ? global::PptEase.Localization.L.T("已加载") : global::PptEase.Localization.L.T("尚未加载");
         PickColorButton.IsEnabled = snapshot.IntegrationLoaded;

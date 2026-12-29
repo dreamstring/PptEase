@@ -26,9 +26,9 @@ float4 main(float4 p:SV_POSITION):SV_TARGET {
    var style=assembly.GetType("PptEase.Host.Connect").GetMethod("StyleShaderControl",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static);
    for(int theme=0;theme<4;theme++){
    bool square=theme%2==1;
-   dynamic slide=CreateShaderFixture.Page(pres,"交互控件 · "+new[]{"深色蓝","浅色蓝","石墨银","琥珀"}[theme]);
+   dynamic slide=CreateShaderFixture.Page(pres,"交互控件 "+new[]{"深色蓝","浅色蓝","石墨银","琥珀"}[theme]);
    CreateShaderFixture.Text(slide,"滑块控制亮度；X/Y 控制光点；复选框切换显示。",48,88,860,30,18,0x604A3D);
-   dynamic shader=slide.Shapes.AddShape(1,48f,140f,500f,300f);shader.Name="Shader · 控件验收";shader.Fill.ForeColor.RGB=0x26140A;shader.Line.Visible=0;
+   dynamic shader=slide.Shapes.AddShape(1,48f,140f,500f,300f);shader.Name="Shader 控件验收";shader.Fill.ForeColor.RGB=0x26140A;shader.Line.Visible=0;
    if(args.Length>2&&File.Exists(args[2]))shader.Fill.UserPicture(Path.GetFullPath(args[2]));
    var config=new ShaderComponent{Source=Source,Width=800,Height=480,FramesPerSecond=60,AutoPlay=true};
    config.Parameters["gain"]=1;config.Parameters["axisX"]=.5f;config.Parameters["axisY"]=.5f;config.Parameters["enabled"]=1;
@@ -36,7 +36,7 @@ float4 main(float4 p:SV_POSITION):SV_TARGET {
     bool disk=i==1,check=i==2;float x=600,y=i==0?170:i==1?245:450,w=disk?160:check?28:250,h=disk?160:28;
     dynamic track=slide.Shapes.AddShape(disk&&!square?9:1,x,y,w,h);track.Fill.ForeColor.RGB=0x3B291E;track.Line.Visible=0;
     dynamic knob=slide.Shapes.AddShape(disk&&!square?9:1,x+(w-16)/2,y+(h-16)/2,16f,16f);knob.Fill.ForeColor.RGB=check?0x3B291E:0xE5464F;knob.Line.Visible=0;
-    string kind=disk?(square?"pad":"disk"):check?"checkbox":"slider",pair=Guid.NewGuid().ToString("N");track.Name="验收 · "+kind;knob.Name="游标 · "+kind;
+    string kind=disk?(square?"pad":"disk"):check?"checkbox":"slider",pair=Guid.NewGuid().ToString("N");track.Name="验收 "+kind;knob.Name="游标 "+kind;
     track.Tags.Add("PPTEASE_CONTROL_PAIR",pair);knob.Tags.Add("PPTEASE_CONTROL_PAIR",pair);track.Tags.Add("PPTEASE_CONTROL_KIND",kind);knob.Tags.Add("PPTEASE_CONTROL_KIND",kind);
     config.Bindings.Add(new ShaderBinding{StylePreset=theme,ShowValue=!check,Kind=disk?"ShapePadX":"ShapeSlider",Checkbox=check,Circular=disk&&!square,Parameter=disk?"axisX":check?"enabled":"gain",ShapeId=(int)track.Id,ThumbShapeId=(int)knob.Id,Minimum=0,Maximum=i==0?2:1});
     if(disk)config.Bindings.Add(new ShaderBinding{Kind="ShapePadY",Circular=!square,Parameter="axisY",ShapeId=(int)track.Id,ThumbShapeId=(int)knob.Id,Minimum=0,Maximum=1});

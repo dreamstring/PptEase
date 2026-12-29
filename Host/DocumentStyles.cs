@@ -66,20 +66,6 @@ namespace PptEase.Host
             });
         }
 
-        public object GetCheckboxIcon(object control)
-        {
-            using (var bitmap = new Bitmap(32, 32))
-            using (Graphics g = Graphics.FromImage(bitmap))
-            using (var pen = new Pen(Color.FromArgb(55,55,55), 1.8f))
-            {
-                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                g.Clear(Color.Transparent);
-                g.DrawRectangle(pen, 5, 5, 22, 22);
-                g.DrawLines(pen, new PointF[] { new PointF(9,16), new PointF(14,21), new PointF(24,10) });
-                return StylePicture.FromImage(bitmap);
-            }
-        }
-
         private static StringBuilder StyleMenu() { return new StringBuilder("<menu xmlns=\"http://schemas.microsoft.com/office/2009/07/customui\">"); }
         private static void StyleItem(StringBuilder x, string id, string label, string tag, string action)
         {
@@ -383,4 +369,3 @@ namespace PptEase.Host
         }
     }
 }
-

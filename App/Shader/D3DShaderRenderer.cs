@@ -31,7 +31,7 @@ public sealed partial class D3DShaderRenderer : IDisposable
     private bool _disposed;
     internal static int LiveInstances;
     internal static uint LastDeviceReleaseCount, LastContextReleaseCount;
-    internal static bool ForceWarpForTest;
+    internal static bool ForceWarpForTest { get; set; }
     private IntPtr _customConstants, _sampler;
     private IntPtr _swapChain;
     public long PresentedFrames { get; private set; }

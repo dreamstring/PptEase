@@ -180,7 +180,7 @@ namespace PptEase.Host
                 // Read the actual control contract before persisting a binding.
                 double oldMin=Convert.ToDouble(control.Min),oldMax=Convert.ToDouble(control.Max);double oldValue=Convert.ToDouble(control.Value);
                 if(oldMax<=oldMin)throw new InvalidOperationException(global::PptEase.Localization.L.T("不是可用的滚动条/滑块控件。"));
-                if(created){control.Min=0;control.Max=1000;control.SmallChange=10;control.LargeChange=100;control.Orientation=1;control.Value=(int)Math.Round(1000*Math.Max(0,Math.Min(1,(component.Parameters[parameter]-minimum)/(maximum-minimum))));slider.Name="Shader · "+parameter+global::PptEase.Localization.L.T(" 滑块");}
+                if(created){control.Min=0;control.Max=1000;control.SmallChange=10;control.LargeChange=100;control.Orientation=1;control.Value=(int)Math.Round(1000*Math.Max(0,Math.Min(1,(component.Parameters[parameter]-minimum)/(maximum-minimum))));slider.Name="Shader "+parameter+global::PptEase.Localization.L.T(" 滑块");}
                 binding.ShapeId=(int)slider.Id;
                 ShaderPayload.Write(ShaderSerializer().Serialize(component),k=>(string)shape.Tags.Item(k),(k,v)=>shape.Tags.Add(k,v),k=>shape.Tags.Delete(k));
                 return new{Component=component,ShapeId=binding.ShapeId};
@@ -194,7 +194,7 @@ namespace PptEase.Host
             dynamic shape=handle.Shape;
             var component=ShaderSerializer().Deserialize<ShaderComponent>(ShaderPayload.Read(k=>(string)shape.Tags.Item(k)));
             var values=ShaderSerializer().Deserialize<Dictionary<string,float>>(ShaderSerializer().Serialize(payload["parameters"]));
-            if(!values.Keys.OrderBy(k=>k).SequenceEqual(component.Parameters.Keys.OrderBy(k=>k)))throw new InvalidOperationException(global::PptEase.Localization.L.T("新增参数需要先编译写入；实时调整只修改现有参数值。"));
+            if(!values.Keys.OrderBy(k=>k).SequenceEqual(component.Parameters.Keys.OrderBy(k=>k)))throw new InvalidOperationException(global::PptEase.Localization.L.T("参数列表已更改，请先点“写入幻灯片”。"));
             component.Parameters=values;component.Validate();
             StoreShaderLiveParameters(key,values);
             return new { Applied=true, Persisted=false };
@@ -212,11 +212,12 @@ namespace PptEase.Host
             dynamic track=null,thumb=null;
             app.StartNewUndoEntry();
             try{
-                float width=pad?180f:check?28f:240f,height=pad?180f:28f;
-                track=slide.Shapes.AddShape(disk?9:1,72f,72f,width,height);
+                var slot=InsertionBounds(GetShapes(),pad?180f:check?28f:240f,pad?180f:28f,null);
+                float size=Math.Min(16f,Math.Min(slot.Height,slot.Width)*.6f);
+                track=slide.Shapes.AddShape(disk?9:1,slot.X,slot.Y,slot.Width,slot.Height);
                 track.Fill.Solid();track.Fill.ForeColor.RGB=0x3B291E;track.Line.Visible=0;
                 track.Name=disk?global::PptEase.Localization.L.T("交互圆盘"):check?global::PptEase.Localization.L.T("交互复选框"):global::PptEase.Localization.L.T("交互滑块");
-                thumb=slide.Shapes.AddShape(disk?9:1,72f+(width-16f)/2,72f+(height-16f)/2,16f,16f);
+                thumb=slide.Shapes.AddShape(disk?9:1,slot.X+(slot.Width-size)/2,slot.Y+(slot.Height-size)/2,size,size);
                 thumb.Fill.Solid();thumb.Fill.ForeColor.RGB=check?0x3B291E:0xE5464F;thumb.Line.Visible=0;
                 thumb.Name=check?global::PptEase.Localization.L.T("复选框标记"):global::PptEase.Localization.L.T("交互游标");
                 string pair=Guid.NewGuid().ToString("N");
@@ -233,8 +234,13 @@ namespace PptEase.Host
         private static dynamic GroupShaderControl(dynamic slide,dynamic track,dynamic thumb){
             dynamic parent=null;try{parent=track.ParentGroup;}catch{}
             if(parent!=null)return parent;
-            object[] names=new object[]{(string)track.Name,(string)thumb.Name};
-            dynamic group=slide.Shapes.Range(names).Group();group.Name=global::PptEase.Localization.L.T("交互控件 · ")+(string)track.Tags.Item("PPTEASE_CONTROL_KIND");
+            // Repeated insertions and pasted copies may share display names.
+            // Resolve both indices against the slide before grouping.
+            int a=(int)track.ZOrderPosition,b=(int)thumb.ZOrderPosition;
+            if (a==b || (int)slide.Shapes.Item(a).Id!=(int)track.Id || (int)slide.Shapes.Item(b).Id!=(int)thumb.Id)
+                throw new InvalidOperationException(global::PptEase.Localization.L.T("对象顺序已改变，请重新选择控件。"));
+            dynamic group=slide.Shapes.Range(new object[]{a,b}).Group();
+            group.Name=global::PptEase.Localization.L.T("交互控件 ")+(string)track.Tags.Item("PPTEASE_CONTROL_KIND")+" "+group.Id;
             group.Tags.Add("PPTEASE_CONTROL_GROUP","1");group.LockAspectRatio=-1;return group;
         }
         private static int? ShaderControlBackground(dynamic shape){
@@ -262,7 +268,9 @@ namespace PptEase.Host
                 track.Fill.UserPicture(file);track.Line.Visible=0;
                 thumb.Line.Visible=-1;thumb.Line.ForeColor.RGB=0xD8D4D4;thumb.Line.Weight=1f;
                 thumb.Fill.Solid();thumb.Fill.ForeColor.RGB=accent.R|(accent.G<<8)|(accent.B<<16);
-                thumb.Shadow.Visible=-1;thumb.Shadow.Blur=3f;thumb.Shadow.OffsetX=0f;thumb.Shadow.OffsetY=1f;thumb.Shadow.Transparency=.65f;
+                // Static artwork stays under the live surface. A shadow outside the
+                // rail would remain visible after the live handle moved away.
+                thumb.Shadow.Visible=0;
                 if(check){thumb.Fill.Transparency=1f;thumb.Line.Visible=0;thumb.Shadow.Visible=0;thumb.TextFrame.MarginLeft=0;thumb.TextFrame.MarginRight=0;thumb.TextFrame.MarginTop=0;thumb.TextFrame.MarginBottom=0;thumb.TextFrame.TextRange.Text="✓";thumb.TextFrame.TextRange.Font.Size=12f;thumb.TextFrame.TextRange.Font.Color.RGB=preset==1?0:0xFFFFFF;}
                 if(!check){thumb.AutoShapeType=9;thumb.Height=thumb.Width;thumb.Top=(float)track.Top+((float)track.Height-(float)thumb.Height)/2;}
             }finally{if(System.IO.File.Exists(file))System.IO.File.Delete(file);}
@@ -309,18 +317,18 @@ namespace PptEase.Host
                     track=rectangles[0].Shape;thumb=rectangles[1].Shape;
                     string taggedKind=(string)track.Tags.Item("PPTEASE_CONTROL_KIND");
                     string expectedKind=circular?"disk":pad?"pad":checkbox?"checkbox":"slider";
-                    if(!String.IsNullOrEmpty(taggedKind)&&taggedKind!=expectedKind)throw new InvalidOperationException(global::PptEase.Localization.L.T("所选控件类型与编辑器不一致，请选择对应的圆盘、滑块或复选框类型。"));
+                    if(!String.IsNullOrEmpty(taggedKind)&&!String.Equals(taggedKind,expectedKind,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException(global::PptEase.Localization.L.T("所选控件类型与编辑器不一致，请选择对应的圆盘、滑块或复选框类型。"));
                     foreach(var item in rectangles)if((int)item.Shape.Type!=1||((int)item.Shape.AutoShapeType!=(circular?9:1)&&!((int)item.Shape.Id==(int)thumb.Id&&(int)item.Shape.AutoShapeType==9))||!String.IsNullOrEmpty((string)item.Shape.Tags.Item(ShaderPayload.ManifestKey))||Math.Abs((double)item.Shape.Rotation)>.01)throw new InvalidOperationException(circular?global::PptEase.Localization.L.T("只能绑定未旋转的普通圆形。"):global::PptEase.Localization.L.T("只能绑定未旋转的普通矩形。"));
                     if(circular&&rectangles.Any(item=>Math.Abs((float)item.Shape.Width-(float)item.Shape.Height)>.5f))throw new InvalidOperationException(global::PptEase.Localization.L.T("圆盘和游标必须是正圆，请先调整宽高相等。"));
                 }else{
-                    float top=Math.Min((float)app.ActivePresentation.PageSetup.SlideHeight-34f,(float)shape.Top+(float)shape.Height+18f);
-                    if(pad)top=Math.Max(24f,Math.Min(top,(float)app.ActivePresentation.PageSetup.SlideHeight-210f));
-                    track=app.ActiveWindow.View.Slide.Shapes.AddShape(circular?9:1,72f,top,pad?180f:280f,pad?180f:24f);track.Fill.Solid();track.Fill.ForeColor.RGB=0xE4DED8;track.Line.Visible=0;track.Name=global::PptEase.Localization.L.T("参数轨道 · ")+parameter;
-                    thumb=app.ActiveWindow.View.Slide.Shapes.AddShape(circular?9:1,pad?152f:202f,top+(pad?80f:0f),20f,pad?20f:24f);thumb.Fill.Solid();thumb.Fill.ForeColor.RGB=0xE5464F;thumb.Line.Visible=0;thumb.Name=global::PptEase.Localization.L.T("参数滑块 · ")+parameter;
+                    var slot=InsertionBounds(shapes,pad?180f:checkbox?28f:280f,pad?180f:checkbox?28f:24f,handle);
+                    float size=Math.Min(20f,Math.Min(slot.Height,slot.Width)*(checkbox ? .5f : .84f));
+                    track=app.ActiveWindow.View.Slide.Shapes.AddShape(circular?9:1,slot.X,slot.Y,slot.Width,slot.Height);track.Fill.Solid();track.Fill.ForeColor.RGB=0xE4DED8;track.Line.Visible=0;track.Name=global::PptEase.Localization.L.T("参数轨道 ")+parameter;
+                    thumb=app.ActiveWindow.View.Slide.Shapes.AddShape(circular?9:1,slot.X+(slot.Width-size)/2,slot.Y+(slot.Height-size)/2,size,size);thumb.Fill.Solid();thumb.Fill.ForeColor.RGB=0xE5464F;thumb.Line.Visible=0;thumb.Name=global::PptEase.Localization.L.T("参数滑块 ")+parameter;
                 }
                 if(checkbox&&!selected){
-                    track.Width=28f;track.Height=28f;track.Name=global::PptEase.Localization.L.T("参数复选框 · ")+parameter;
-                    thumb.Left=(float)track.Left+7f;thumb.Top=(float)track.Top+7f;thumb.Width=14f;thumb.Height=14f;thumb.Name=global::PptEase.Localization.L.T("复选框标记 · ")+parameter;
+                    track.Name=global::PptEase.Localization.L.T("参数复选框 ")+parameter;
+                    thumb.Name=global::PptEase.Localization.L.T("复选框标记 ")+parameter;
                     thumb.Fill.ForeColor.RGB=(int)track.Fill.ForeColor.RGB;
                     thumb.TextFrame.TextRange.Text=config.Parameters[parameter]>=(binding.Minimum+binding.Maximum)/2?"✓":"";
                     thumb.TextFrame.MarginLeft=0;thumb.TextFrame.MarginRight=0;thumb.TextFrame.MarginTop=0;thumb.TextFrame.MarginBottom=0;
@@ -340,13 +348,14 @@ namespace PptEase.Host
                 // Rebinding the same control replaces its old target parameters, including both disk axes.
                 config.Bindings.RemoveAll(b=>b!=binding&&b.ShapeId==binding.ShapeId&&!(pad&&b.Kind=="ShapePadY"&&b.Parameter==parameterY));
                 config.Validate();
-                StyleShaderControl(track,thumb,pad,circular,checkbox,binding.StylePreset);if(checkbox)thumb.TextFrame.TextRange.Text=config.Parameters[parameter]>=(binding.Minimum+binding.Maximum)/2?"✓":"";
+                StyleShaderControl(track,thumb,pad,circular,checkbox,binding.StylePreset);
+                PositionControlThumb((object)track,(object)thumb,config,binding);
                 string controlPair=Guid.NewGuid().ToString("N");
                 track.Tags.Add("PPTEASE_CONTROL_PAIR",controlPair);thumb.Tags.Add("PPTEASE_CONTROL_PAIR",controlPair);
                 string controlKind=circular?"disk":pad?"pad":checkbox?"checkbox":"slider";
                 track.Tags.Add("PPTEASE_CONTROL_KIND",controlKind);thumb.Tags.Add("PPTEASE_CONTROL_KIND",controlKind);
-                ShaderPayload.Write(ShaderSerializer().Serialize(config),k=>(string)shape.Tags.Item(k),(k,v)=>shape.Tags.Add(k,v),k=>shape.Tags.Delete(k));
                 GroupShaderControl(app.ActiveWindow.View.Slide,track,thumb);
+                ShaderPayload.Write(ShaderSerializer().Serialize(config),k=>(string)shape.Tags.Item(k),(k,v)=>shape.Tags.Add(k,v),k=>shape.Tags.Delete(k));
                 return new{Component=config,TrackId=binding.ShapeId,ThumbId=binding.ThumbShapeId};
             }catch{if(!selected){if(thumb!=null)try{thumb.Delete();}catch{}if(track!=null)try{track.Delete();}catch{}}throw;}
         }
@@ -367,6 +376,20 @@ namespace PptEase.Host
             if(payload.ContainsKey("parameterY")&&payload["parameterY"]!=null){var vertical=configPair(config,binding);if(vertical==null||vertical.Parameter!=Convert.ToString(payload["parameterY"]))throw new InvalidOperationException(global::PptEase.Localization.L.T("二维绑定已变化。"));float v=Convert.ToSingle(payload["valueY"]);if(Single.IsNaN(v)||Single.IsInfinity(v))throw new InvalidOperationException(global::PptEase.Localization.L.T("纵向参数无效。"));values[vertical.Parameter]=Math.Max(vertical.Minimum,Math.Min(vertical.Maximum,v));}
             StoreShaderLiveParameters(handle.Key,values);
             return new{Applied=true,Value=values[parameter]};
+        }
+        // PowerPoint queries this while building its own context menu. Only probe the tag.
+        // The existing action validates the full payload again after the command is selected.
+        public bool IsShaderContext(object control)
+        {
+            try
+            {
+                dynamic selection = app.ActiveWindow.Selection;
+                if ((int)selection.Type != 2) return false;
+                dynamic range = selection.ShapeRange;
+                if ((int)range.Count != 1) return false;
+                return !String.IsNullOrEmpty((string)range.Item(1).Tags.Item(ShaderPayload.ManifestKey));
+            }
+            catch { return false; }
         }
         public void EditShaderComponent(object control) { OpenShaderEditor(true); }
         private void OpenShaderEditor(bool selected)
@@ -438,7 +461,10 @@ namespace PptEase.Host
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 shape.Fill.UserPicture(path);
                 // Only remove the initial placeholder text, never overwrite user text later.
-                if ((string)shape.TextFrame.TextRange.Text == global::PptEase.Localization.L.T("Shader · 等待首次渲染")) shape.TextFrame.TextRange.Text = "";
+                string placeholder = (string)shape.TextFrame.TextRange.Text;
+                if (placeholder == "正在渲染 Shader" || placeholder == "Rendering shader" ||
+                    placeholder == "Shader \u00B7 等待首次渲染" || placeholder == "Shader \u00B7 Waiting for first render")
+                    shape.TextFrame.TextRange.Text = "";
                 watch.Stop();
                 return new { Key = key, Applied = true, Milliseconds = watch.Elapsed.TotalMilliseconds };
             }
@@ -465,7 +491,10 @@ namespace PptEase.Host
                 int view = (int)app.ActiveWindow.ViewType;
                 if (view != 9 && view != 1) throw new InvalidOperationException(global::PptEase.Localization.L.T("请在普通幻灯片编辑视图中插入组件。"));
                 app.StartNewUndoEntry();
-                shape = app.ActiveWindow.View.Slide.Shapes.AddShape(1, 72f, 72f, 320f, 240f);
+                // Fit new components inside the previous 320 x 240 footprint. Updating never resizes a slide object.
+                float scale = Math.Min(320f / component.Width, 240f / component.Height);
+                var slot = InsertionBounds(GetShapes(), component.Width * scale, component.Height * scale, null);
+                shape = app.ActiveWindow.View.Slide.Shapes.AddShape(1, slot.X, slot.Y, slot.Width, slot.Height);
             }
             else
             {
@@ -488,9 +517,9 @@ namespace PptEase.Host
                 ShaderPayload.Write(json, k => (string)shape.Tags.Item(k), (k,v) => shape.Tags.Add(k,v), k => shape.Tags.Delete(k));
                 if (create)
                 {
-                    shape.Name = "Shader · " + component.Backend;
+                    shape.Name = "Shader " + component.Backend;
                     shape.Fill.Solid(); shape.Fill.ForeColor.RGB = 0x302820;
-                    shape.TextFrame.TextRange.Text = global::PptEase.Localization.L.T("Shader · 等待首次渲染");
+                    shape.TextFrame.TextRange.Text = global::PptEase.Localization.L.T("正在渲染 Shader");
                     shape.Select();
                 }
                 int id = (int)shape.Id;

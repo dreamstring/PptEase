@@ -12,6 +12,35 @@ internal static class PowerPointProcessControl
         using var process=Process.Start(new ProcessStartInfo("powerpnt.exe") { UseShellExecute=true });
         return global::PptEase.Localization.L.T("已请求打开 PowerPoint。");
     }
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int cmd);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+
+    internal static string ReturnToWindow()
+    {
+        var ids = Capture().Select(p => (uint)p.Id).ToHashSet();
+        IntPtr target = IntPtr.Zero;
+        // EnumWindows returns the topmost matching frame first. Never start
+        // another PowerPoint process when the displayed action is Return.
+        EnumWindows((window, _) =>
+        {
+            if (!IsWindowVisible(window)) return true;
+            GetWindowThreadProcessId(window, out uint id);
+            if (!ids.Contains(id)) return true;
+            var name = new StringBuilder(128);
+            GetClassName(window, name, name.Capacity);
+            if (name.ToString() != "PPTFrameClass") return true;
+            target = window;
+            return false;
+        }, IntPtr.Zero);
+        if (target != IntPtr.Zero)
+        {
+            if (IsIconic(target)) ShowWindowAsync(target, 9);
+            if (SetForegroundWindow(target)) return "";
+        }
+        return Localization.L.T("未找到可切换的 PowerPoint 窗口。请从任务栏打开 PowerPoint。");
+    }
     private delegate bool EnumWindow(IntPtr window, IntPtr parameter);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
@@ -28,9 +57,9 @@ internal static class PowerPointProcessControl
         }
         return targets.ToArray();
     }
-    internal static async Task<string> RequestCloseAsync()
+    internal static async Task<string> RequestCloseAsync(Target[] confirmed)
     {
-        var targets = Capture();
+        var targets = Capture().Intersect(confirmed).ToArray();
         if (targets.Length == 0) return global::PptEase.Localization.L.T("没有正在运行的 PowerPoint 进程。");
         var ids = targets.Select(t => (uint)t.Id).ToHashSet();
         int windows = 0, failed = 0;

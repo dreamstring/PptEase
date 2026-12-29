@@ -81,13 +81,12 @@ namespace PptEase.Host
                         if ((int)shape.HasTextFrame != 0 && (int)shape.TextFrame.HasText != 0)
                         {
                             dynamic text = shape.TextFrame.TextRange;
-                            string sample = ((string)text.Text).Replace("\r", " ").Replace("\n", " ");
-                            if (sample.Length > 24) sample = sample.Substring(0, 24) + "…";
-                            label = sample + " · " + Convert.ToString(text.Font.Name) + " · " + Convert.ToString(text.Font.Size) + " pt";
+                            string sample = MenuText((string)text.Text, 24);
+                            label = sample + " (" + Convert.ToString(text.Font.Name) + ", " + Convert.ToString(text.Font.Size) + " pt)";
                         }
                     }
                     catch { }
-                    x.Append("<button id=\"peTemplateStyle").Append(i).Append("\" label=\"").Append(SecurityElement.Escape(label))
+                    x.Append("<button id=\"peTemplateStyle").Append(i).Append("\" label=\"").Append(SecurityElement.Escape(MenuText(label, 100)))
                      .Append("\" tag=\"").Append((int)slide.SlideID).Append(":").Append((int)shape.Id).Append(":").Append(Identity((object)app.ActivePresentation))
                      .Append("\" onAction=\"ApplyTemplateStyle\" screentip=\"从模板源对象实时复制完整格式（含填充与渐变）\"/>");
                 }

@@ -25,15 +25,15 @@ class CreateShaderFixture
     }
     static void Component(dynamic slide,ShaderComponent config)
     {
-        dynamic shape=slide.Shapes.AddShape(1,48f,112f,500f,281.25f);shape.Name="Shader · "+config.Backend+" · gain";
+        dynamic shape=slide.Shapes.AddShape(1,48f,112f,500f,281.25f);shape.Name="Shader "+config.Backend+" gain";
         shape.Fill.Solid();shape.Fill.ForeColor.RGB=Rgb(35,45,68);shape.Line.Visible=0;
         shape.TextFrame.TextRange.Text="Shader 静态封面\n启用 PPT 增强后自动播放";shape.TextFrame.TextRange.Font.Size=22;shape.TextFrame.TextRange.Font.Color.RGB=Rgb(230,236,248);
         bool bound=false;
         dynamic controlShape=null;
         string stage="ShapeSlider";
         try{
-            controlShape=slide.Shapes.AddShape(1,72f,432f,450f,26f);controlShape.Fill.Solid();controlShape.Fill.ForeColor.RGB=Rgb(216,222,232);controlShape.Line.Visible=0;controlShape.Name="gain · 形状轨道";
-            dynamic knob=slide.Shapes.AddShape(1,286f,432f,22f,26f);knob.Fill.Solid();knob.Fill.ForeColor.RGB=Rgb(79,70,229);knob.Line.Visible=0;knob.Name="gain · 形状滑块";
+            controlShape=slide.Shapes.AddShape(1,72f,432f,450f,26f);controlShape.Fill.Solid();controlShape.Fill.ForeColor.RGB=Rgb(216,222,232);controlShape.Line.Visible=0;controlShape.Name="gain 形状轨道";
+            dynamic knob=slide.Shapes.AddShape(1,286f,432f,22f,26f);knob.Fill.Solid();knob.Fill.ForeColor.RGB=Rgb(79,70,229);knob.Line.Visible=0;knob.Name="gain 形状滑块";
             config.Bindings.Add(new ShaderBinding{Kind="ShapeSlider",Parameter="gain",ShapeId=(int)controlShape.Id,ThumbShapeId=(int)knob.Id,Minimum=0,Maximum=2});bound=true;
         }catch(Exception ex){if(controlShape!=null)try{controlShape.Delete();}catch{}notes.Add(config.Backend+" ActiveX "+stage+"："+ex.Message);}
         Text(slide,bound?"gain  0                                      1                                      2":"形状滑块未创建。可使用 Shader Studio 左侧 gain 滑块。",72,474,470,45,16,Rgb(74,88,110));

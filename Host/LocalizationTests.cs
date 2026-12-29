@@ -22,11 +22,11 @@ public static class LocalizationTests
             L.SetLanguage(1033);
             var english = XDocument.Parse(host.GetCustomUI("Microsoft.PowerPoint.Presentation"));
             Check(Thread.CurrentThread.CurrentCulture.Name == "de-DE", "UI language changed numeric culture");
-            Check(english.Descendants().Attributes().Where(a => new[] { "label", "title", "description", "screentip" }.Contains(a.Name.LocalName)).All(a => !a.Value.Any(c => c >= '\u4e00' && c <= '\u9fff')), "Untranslated Ribbon text");
-            foreach (string attribute in new[] { "id", "idMso", "onAction", "getContent", "getVisible", "getPressed", "imageMso" })
+            Check(english.Descendants().Attributes().Where(a => new[] { "label", "title", "description", "screentip", "supertip" }.Contains(a.Name.LocalName)).All(a => !a.Value.Any(c => c >= '\u4e00' && c <= '\u9fff')), "Untranslated Ribbon text");
+            foreach (string attribute in new[] { "id", "idMso", "onAction", "getContent", "getVisible", "getPressed", "imageMso", "getImage", "keytip" })
                 Check(chinese.Descendants().Attributes(attribute).Select(a=>a.Value).SequenceEqual(english.Descendants().Attributes(attribute).Select(a=>a.Value)), "Ribbon protocol changed: " + attribute);
             Check(L.T("智能取色") == "Smart eyedropper", "English resource missing");
-            Check(L.F("第 {0} 页 · 当前活动幻灯片", 12) == "Slide 12 · Active slide", "Formatted text failed");
+            Check(L.F("当前为第 {0} 页", 12) == "Current slide 12", "Formatted text failed");
             string xml = L.Ribbon("<menu><button label=\"对象\" tag=\"用户参数\" onAction=\"Apply\"/><button label=\"智能取色\"/></menu>");
             var buttons = XDocument.Parse(xml).Descendants("button").ToArray();
             Check((string)buttons[0].Attribute("label") == "对象" && (string)buttons[0].Attribute("tag") == "用户参数", "Translated document-owned names");

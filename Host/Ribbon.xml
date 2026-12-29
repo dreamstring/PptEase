@@ -1,0 +1,70 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="RibbonLoaded">
+  <ribbon>
+    <tabs>
+      <tab id="PptEaseTab" label="PPT 增强" keytip="PE">
+        <group id="PptEaseSelectGroup" label="对象与选择">
+          <button id="peLock" label="锁定所选" keytip="L" size="large" imageMso="LockObject" onAction="LockSelection"
+                  supertip="锁定选中的对象，避免排版时误移。可从“本页锁定对象”解锁。"/>
+          <button id="peUnlock" label="解锁对象" keytip="U" size="large" imageMso="UnlockObject" onAction="UnlockSelection"
+                  supertip="解锁选中的对象。未选中锁定对象时，从列表中选择。"/>
+          <dynamicMenu id="PptEaseLockedList" label="本页锁定对象" keytip="K" imageMso="SelectionPane"
+                       invalidateContentOnDrop="true" getContent="GetLockedMenu" supertip="按名称解锁，也可以一次解锁本页全部对象。"/>
+          <button id="peHide" label="隐藏所选" keytip="H" imageMso="HideSlide" onAction="HideSelection"
+                  supertip="隐藏所选对象。要重新显示，请打开“本页隐藏对象”。"/>
+          <dynamicMenu id="PptEaseHiddenList" label="本页隐藏对象" keytip="V" imageMso="SelectionPane"
+                       invalidateContentOnDrop="true" getContent="GetHiddenMenu" supertip="按名称显示隐藏的对象，也可以一次全部显示。"/>
+        </group>
+        <group id="peColorGroup" label="取色">
+          <button id="pePickColor" label="智能取色" keytip="I" size="large" imageMso="ShapeFillColorPicker" onAction="PickColor"
+                  supertip="选中文字、形状或线条后，用 PowerPoint 吸管取色。按 Esc 取消。"/>
+        </group>
+        <group id="peCanvasGroup" label="自由画布">
+          <toggleButton id="peCanvasMode" label="自由画布" keytip="C" size="large" imageMso="ZoomDialog" getPressed="GetCanvasPressed" onAction="ToggleCanvas"
+                        supertip="按住空格或鼠标中键拖动画布。滚轮平移，按住 Ctrl 滚动可围绕指针缩放。"/>
+          <button id="peCanvasFit" label="居中适配" keytip="G" imageMso="ZoomFitToWindow" onAction="FitCanvas"
+                  supertip="将当前幻灯片居中，缩放到适合窗口的大小。"/>
+        </group>
+        <group id="peDocumentStyles" label="文档字体与配色">
+          <button id="peTightenText" label="收紧文本框" keytip="T" size="large" imageMso="TextBoxInsert" onAction="TightenTextBoxes"
+                  supertip="让文本框随文字自动调整大小。保留段落对齐、手动换行和文字位置。"/>
+          <button id="peSaveDocumentTheme" label="文档颜色存为主题" keytip="D" imageMso="ShapeFillColorPicker" onAction="SaveDocumentThemeColors"
+                  supertip="从文字、形状和渐变中提取最多 12 种颜色，写入当前主题。"/>
+          <dynamicMenu id="peThemeColors" label="主题颜色" keytip="P" imageMso="ThemeColorsGallery"
+                       invalidateContentOnDrop="true" getContent="GetThemeColors" supertip="从当前主题选择颜色，应用到所选对象。"/>
+          <dynamicMenu id="peDocumentFonts" label="本文档字体" keytip="F" imageMso="FontDialogPowerPoint"
+                       invalidateContentOnDrop="true" getContent="GetDocumentFonts" supertip="将文稿中用过的字体应用到所选文字。"/>
+        </group>
+        <group id="peTemplateGroup" label="模板页">
+          <button id="peMarkPageObject" label="标记为页面对象" keytip="M" imageMso="SlideMasterInsertLayout" onAction="MarkPageObject"
+                  supertip="在母版或版式上标记形状，便于在幻灯片上生成可编辑副本。"/>
+          <button id="peFillPageObjects" label="补齐页面对象" keytip="B" imageMso="SlideLayoutGallery" onAction="FillPageObjects"
+                  supertip="从母版和版式补齐当前页缺少的标记对象。"/>
+          <button id="peUnmarkPageObject" label="取消生成标记" keytip="N" imageMso="MasterViewClose" onAction="UnmarkPageObject"/>
+          <button id="peSetTemplate" label="设本页为模板" keytip="A" imageMso="SlideMasterInsertLayout" onAction="SetTemplateSlide"
+                  supertip="将本页对象样式加入“模板样式”菜单。"/>
+          <button id="peClearTemplate" label="取消模板页" keytip="R" imageMso="MasterViewClose" getVisible="GetTemplateVisible" onAction="ClearTemplateSlide"/>
+          <dynamicMenu id="peTemplateStyles" label="模板样式" keytip="Y" size="large" imageMso="SlideLayoutGallery"
+                       getVisible="GetTemplateVisible" invalidateContentOnDrop="true" getContent="GetTemplateStyles"/>
+        </group>
+        <group id="peShaderGroup" label="Shader 组件">
+          <button id="peInsertShader" label="插入 Shader" keytip="S" size="large" imageMso="ShapeFillColorPicker" onAction="InsertShaderComponent"
+                  supertip="打开 Shader Studio。预览满意后，选择“写入幻灯片”插入组件。"/>
+          <button id="peEditShader" label="编辑 Shader" keytip="E" imageMso="ApplicationOptionsDialog" onAction="EditShaderComponent"
+                  supertip="选中一个组件，编辑源码、参数和交互控件。也可以右键打开编辑器。"/>
+          <menu id="peControlPalette" label="插入交互控件" keytip="X" imageMso="ShapeRectangle" itemSize="large"
+                supertip="在幻灯片上放置控件，再到 Shader Studio 的“绑定”中连接参数。">
+            <button id="peShapeSlider" label="滑块" keytip="S" description="沿轨道拖动，连续调节一个参数。" getImage="GetControlIcon" onAction="InsertShapeSlider"/>
+            <button id="peShapeCheckbox" label="复选框" keytip="C" description="单击切换两个预设值。" getImage="GetCheckboxIcon" onAction="InsertShapeCheckbox"/>
+            <button id="peShapePad" label="方形坐标" keytip="X" description="分别沿水平和垂直方向调节两个参数。" getImage="GetControlIcon" onAction="InsertShapePad"/>
+            <button id="peShapeDisk" label="圆盘" keytip="D" description="在圆形范围内同时调节两个参数。" getImage="GetControlIcon" onAction="InsertShapeDisk"/>
+          </menu>
+        </group>
+        <group id="PptEaseAppGroup" label="增强工具">
+          <button id="PptEaseManager" label="安装与维护" keytip="O" size="large" imageMso="ApplicationOptionsDialog" onAction="OpenManager"
+                  supertip="检查连接、修复加载项或查看诊断信息。"/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+  <contextMenus/>
+</customUI>

@@ -8,16 +8,23 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>PptEase</AssemblyName>
     <RootNamespace>PptEase</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>PptEase</Product>
+    <Description>PptEase for PowerPoint</Description>
+    <ApplicationIcon>PptEase.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DefaultItemExcludes>$(DefaultItemExcludes);**/bin/**;**/obj/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="PptEase.ico" />
     <Compile Include="..\Shared\Localization.cs" Link="Localization\Localization.cs" />
     <EmbeddedResource Include="..\Shared\Strings.en.xml" LogicalName="PptEase.Strings.en.xml" WithCulture="false" />
     <Compile Include="..\Shared\ShaderPayload.cs" Link="Shader\ShaderPayload.cs" />
     <Compile Include="..\Shared\ShaderComponent.cs" Link="Shader\ShaderComponent.cs" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
+    <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
+    <Content Include="AvalonEdit.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Shader\preview.html" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\Host\bin\PptEase.Host.dll" Link="Host\PptEase.Host.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\Host\bin\PptEase.CanvasInputV3.dll" Link="CanvasProbe\PptEase.CanvasInputV3.dll" CopyToOutputDirectory="PreserveNewest" />

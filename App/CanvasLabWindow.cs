@@ -14,7 +14,7 @@ public sealed class CanvasLabWindow : Window
     private bool cleanupDone;
     public CanvasLabWindow()
     {
-        Title = global::PptEase.Localization.L.T("PPT 自由画布 · V3");
+        Title = global::PptEase.Localization.L.T("PPT 自由画布 V3");
         Width = 780; Height = 430;
         var panel = new DockPanel { Margin = new Thickness(20) };
         var intro = new TextBlock { Text = global::PptEase.Localization.L.T("先点“启用画布接管”，再回 PPT：空格＋左键或中键拖动；滚轮平移，Shift＋滚轮横移，Ctrl＋滚轮以鼠标位置缩放。接管仅限编辑画布。关闭本窗口会停用。"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };

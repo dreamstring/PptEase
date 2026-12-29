@@ -15,7 +15,7 @@ namespace PptEase.Shader;
 internal sealed class ShapeSliderWindow:Window,IDisposable
 {
     private readonly Canvas canvas=new();
-    private readonly Rectangle thumb=new();
+    private readonly Rectangle thumb=new() { Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=4,ShadowDepth=1,Opacity=.35} };
     private readonly Rectangle coverPlate=new(){IsHitTestVisible=false};
     private Brush? surfaceBackground;
     private readonly Rectangle trackVisual=new(){IsHitTestVisible=false};
@@ -83,7 +83,7 @@ internal sealed class ShapeSliderWindow:Window,IDisposable
             control.numberX.Text="NaN";double previous=control.fraction;control.CommitNumber(control.numberX,false);numeric&=control.fraction==previous;
             control.canvas.UpdateLayout();
             var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)control.Width,(int)control.Height,96,96,PixelFormats.Pbgra32);bitmap.Render(control.canvas);
-            var card=new StackPanel{Margin=new Thickness(16)};card.Children.Add(new TextBlock{Text=new[]{global::PptEase.Localization.L.T("滑块"),global::PptEase.Localization.L.T("圆盘 X / Y"),global::PptEase.Localization.L.T("方形 X / Y"),global::PptEase.Localization.L.T("复选框")}[kind]+" · "+new[]{global::PptEase.Localization.L.T("深色蓝"),global::PptEase.Localization.L.T("浅色蓝"),global::PptEase.Localization.L.T("石墨银"),global::PptEase.Localization.L.T("琥珀")}[theme],Foreground=Brushes.White,Margin=new Thickness(0,0,0,12)});card.Children.Add(new Image{Source=bitmap,Stretch=Stretch.None,HorizontalAlignment=HorizontalAlignment.Left});Grid.SetColumn(card,theme);Grid.SetRow(card,kind);gallery.Children.Add(card);
+            var card=new StackPanel{Margin=new Thickness(16)};card.Children.Add(new TextBlock{Text=new[]{global::PptEase.Localization.L.T("滑块"),global::PptEase.Localization.L.T("圆盘 X / Y"),global::PptEase.Localization.L.T("方形 X / Y"),global::PptEase.Localization.L.T("复选框")}[kind]+" "+new[]{global::PptEase.Localization.L.T("深色蓝"),global::PptEase.Localization.L.T("浅色蓝"),global::PptEase.Localization.L.T("石墨银"),global::PptEase.Localization.L.T("琥珀")}[theme],Foreground=Brushes.White,Margin=new Thickness(0,0,0,12)});card.Children.Add(new Image{Source=bitmap,Stretch=Stretch.None,HorizontalAlignment=HorizontalAlignment.Left});Grid.SetColumn(card,theme);Grid.SetRow(card,kind);gallery.Children.Add(card);
             control.HideSurface();numeric&=control.pending==null&&control.pendingY==null;
         }
         gallery.Measure(new Size(1120,680));gallery.Arrange(new Rect(0,0,1120,680));gallery.UpdateLayout();
@@ -131,9 +131,9 @@ internal sealed class ShapeSliderWindow:Window,IDisposable
     }
     private void DrawThumb(){
         double w=surfaceWidth,h=surfaceHeight;
-        Brush bg=preset==1?new SolidColorBrush(Color.FromRgb(244,244,245)):new SolidColorBrush(Color.FromRgb(39,39,42));
-        Brush line=preset==1?Brushes.LightGray:new SolidColorBrush(Color.FromRgb(82,82,91));
-        Brush accent=preset==2?Brushes.Silver:preset==3?Brushes.Goldenrod:new SolidColorBrush(Color.FromRgb(59,130,246));
+        var colors=ControlColors.For(preset);
+        Brush bg=colors.Plate, line=colors.Line, accent=colors.Accent;
+        checkMark.Foreground=colors.Tick;
         // The native PPT thumb is the editing cover. An opaque playback plate
         // replaces it inside the control bounds; a transparent rail exposes a duplicate.
         coverPlate.Width=w;coverPlate.Height=h;coverPlate.Fill=surfaceBackground??bg;
@@ -141,8 +141,7 @@ internal sealed class ShapeSliderWindow:Window,IDisposable
         trackVisual.Fill=bg;trackVisual.Stroke=line;trackVisual.StrokeThickness=1;
         trackVisual.Width=w;trackVisual.Height=pad||checkbox?h:4;trackVisual.RadiusX=trackVisual.RadiusY=circular?w/2:checkbox?4:pad?6:2;
         Canvas.SetTop(trackVisual,pad||checkbox?0:(h-4)/2);
-        thumb.Fill=accent;thumb.Stroke=preset==1?Brushes.White:new SolidColorBrush(Color.FromRgb(212,212,216));thumb.StrokeThickness=1.2;
-        thumb.Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=4,ShadowDepth=1,Opacity=.35};
+        thumb.Fill=accent;thumb.Stroke=colors.Edge;thumb.StrokeThickness=1.2;
         checkMark.Visibility=checkbox&&fraction>=.5?Visibility.Visible:Visibility.Collapsed;checkMark.FontSize=Math.Max(10,h*.68);Canvas.SetLeft(checkMark,h*.18);Canvas.SetTop(checkMark,0);
         if(checkbox){thumb.Visibility=Visibility.Hidden;crossX.Visibility=crossY.Visibility=Visibility.Hidden;trackVisual.Fill=fraction>=.5?accent:bg;}
         else{
@@ -152,7 +151,7 @@ internal sealed class ShapeSliderWindow:Window,IDisposable
             crossX.Visibility=crossY.Visibility=pad?Visibility.Visible:Visibility.Hidden;crossX.Stroke=crossY.Stroke=line;
             crossX.X1=w*.15;crossX.X2=w*.85;crossX.Y1=crossX.Y2=h/2;crossY.Y1=h*.15;crossY.Y2=h*.85;crossY.X1=crossY.X2=w/2;
         }
-        numberX.ToolTip=pad?global::PptEase.Localization.L.T("X 轴数值 · Enter 应用，Esc 取消"):global::PptEase.Localization.L.T("数值 · Enter 应用，Esc 取消");numberY.ToolTip=global::PptEase.Localization.L.T("Y 轴数值 · Enter 应用，Esc 取消");
+        numberX.ToolTip=pad?global::PptEase.Localization.L.T("X 轴数值（Enter 应用，Esc 取消）"):global::PptEase.Localization.L.T("数值（Enter 应用，Esc 取消）");numberY.ToolTip=global::PptEase.Localization.L.T("Y 轴数值（Enter 应用，Esc 取消）");
         numberX.Visibility=showValue&&!checkbox?Visibility.Visible:Visibility.Collapsed;numberY.Visibility=showValue&&pad?Visibility.Visible:Visibility.Collapsed;
         foreach(var field in new[]{numberX,numberY}){field.Background=bg;field.Foreground=preset==1?Brushes.Black:Brushes.White;field.BorderBrush=line;Canvas.SetLeft(field,w+8);}
         Canvas.SetTop(numberX,Math.Max(0,(h-(pad?62:28))/2));Canvas.SetTop(numberY,Math.Max(0,(h-62)/2)+34);

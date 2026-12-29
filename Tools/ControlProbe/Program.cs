@@ -12,7 +12,9 @@ class Probe {
    using var stream=entry.Open();var xml=XDocument.Load(stream);
    var tags=xml.Descendants().Where(e=>e.Name.LocalName=="tag").ToDictionary(e=>(string)e.Attribute("name")!,e=>(string)e.Attribute("val")!);
    if(!tags.ContainsKey(ShaderPayload.ManifestKey))continue;
-   config=JsonDocument.Parse(ShaderPayload.Read(k=>tags.GetValueOrDefault(k,""))).RootElement.Clone();break;
+   var payload=ShaderPayload.Read(k=>tags.GetValueOrDefault(k,"")) ?? throw new InvalidDataException("Missing Shader payload.");
+   using var document=JsonDocument.Parse(payload);
+   config=document.RootElement.Clone();break;
   }
   var values=config.GetProperty("Parameters").Deserialize<Dictionary<string,float>>()!;
   using var renderer=new D3DShaderRenderer(800,480);renderer.CompileComponent(config.GetProperty("Source").GetString()!,values,Array.Empty<D3DShaderRenderer.InputTexture>());

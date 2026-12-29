@@ -9,6 +9,7 @@ public static class UnlockChooserTests
     {
         try
         {
+            PptEase.Localization.L.SetLanguage("zh-CN");
             Connect host = new Connect(); FakeApp app = new FakeApp();
             FakeShape a = new FakeShape { Id = 3, Name = "A" }, b = new FakeShape { Id = 4, Name = "B" };
             a.Locked = -1; b.Locked = -1;

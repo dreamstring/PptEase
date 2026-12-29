@@ -51,7 +51,7 @@ namespace PptEase.Host
       dynamic target=slide.Shapes.AddShape((int)source.AutoShapeType,(float)source.Left,(float)source.Top,(float)source.Width,(float)source.Height);
       created.Add((object)target);source.PickUp();target.Apply();target.Rotation=source.Rotation;
       target.Visible=source.Visible;
-      target.Tags.Add(SpawnedTag,key);target.Name=global::PptEase.Localization.L.T("页面对象 · ")+(string)source.Name;
+      target.Tags.Add(SpawnedTag,key);target.Name=global::PptEase.Localization.L.T("页面对象 ")+(string)source.Name;
       existing.Add(key);
      }
     }

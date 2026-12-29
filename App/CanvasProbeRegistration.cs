@@ -48,7 +48,7 @@ internal static class CanvasProbeRegistration
             }
             key.CreateSubKey(@"Implemented Categories\{62C8FE65-4EBB-45E7-B440-6E39B2CDBF29}").Dispose();
         }
-        using (var key = root.CreateSubKey(Keys[2])) { key.SetValue("PptEaseOwned", 1); key.SetValue("FriendlyName", global::PptEase.Localization.L.T("PPT 增强·画布越界预览")); key.SetValue("Description", global::PptEase.Localization.L.T("用户触发的视口越界预览模块")); key.SetValue("LoadBehavior", 0); }
+        using (var key = root.CreateSubKey(Keys[2])) { key.SetValue("PptEaseOwned", 1); key.SetValue("FriendlyName", global::PptEase.Localization.L.T("PPT 增强画布预览")); key.SetValue("Description", global::PptEase.Localization.L.T("用户触发的视口越界预览模块")); key.SetValue("LoadBehavior", 0); }
         await ComAutomation.SetAddinConnectedAsync(true, ProgId);
         var loaded = await new HostClient("PptEaseCanvasV3").RequestAsync("status");
         if (loaded.GetProperty("HostBuild").GetString() != expectedBuild || loaded.GetProperty("Backend").GetString() != "native-canvas-input-v3")

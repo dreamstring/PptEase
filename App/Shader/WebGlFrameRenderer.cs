@@ -47,7 +47,7 @@ public sealed class WebGlFrameRenderer : IDisposable
     public async Task CompileAsync(string source)
     {
         await InitializeAsync();
-        using var result = JsonDocument.Parse(await ExecuteAsync("window.preview.compile(" + JsonSerializer.Serialize(source) + ")"));
+        using var result = JsonDocument.Parse(await ExecuteAsync("window.preview.compile(" + JsonSerializer.Serialize(source.TrimStart('\uFEFF')) + ")"));
         if (!result.RootElement.GetProperty("ok").GetBoolean()) throw new InvalidOperationException(result.RootElement.GetProperty("error").GetString());
     }
     public async Task<string> RenderAsync(int width, int height, double time, float roughness)

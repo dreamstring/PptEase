@@ -7,7 +7,7 @@ using System.Text.Json;
 using Microsoft.Win32;
 
 namespace PptEase;
-public sealed class IntegrationInstaller
+public sealed partial class IntegrationInstaller
 {
     public const string ProgId = "PptEase.Connect";
     public const string ClassId = "{84A31892-2FDB-4B79-A832-B0DA779BD41D}";
@@ -22,17 +22,17 @@ public sealed class IntegrationInstaller
             using var user = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
             using var addin = user.OpenSubKey(Keys[2]);
             if (addin == null || Convert.ToInt32(addin.GetValue("PptEaseOwned", 0)) != 1)
-                return global::PptEase.Localization.L.T("尚未安装 PPT 增强。请在“连接与诊断”点击“安装并启用”。");
+                return global::PptEase.Localization.L.T("请在 PptEase 中安装 PowerPoint 加载项。");
             if (Convert.ToInt32(addin.GetValue("LoadBehavior", 0)) == 0)
-                return global::PptEase.Localization.L.T("PPT 增强已停用。请在“连接与诊断”点击“安装并启用”。");
-            return global::PptEase.Localization.L.T("PPT 增强已注册，但尚未建立连接。请保存文稿，正常退出所有 PowerPoint 窗口后重新打开；若仍未加载，请反馈诊断状态。");
+                return global::PptEase.Localization.L.T("加载项已停用。请在 PptEase 中重新启用。");
+            return global::PptEase.Localization.L.T("加载项已注册，尚未连接。请保存文稿，退出所有 PowerPoint 窗口后重新打开。");
         }
-        catch { return global::PptEase.Localization.L.T("尚未连接 PPT 增强，且无法读取安装状态。请检查“连接与诊断”。"); }
+        catch { return global::PptEase.Localization.L.T("无法读取加载项状态。请打开 PptEase 查看诊断信息。"); }
     }
     public async Task<string> InstallAsync()
     {
         var bundled = Path.Combine(AppContext.BaseDirectory, "Host", "PptEase.Host.dll");
-        if (!File.Exists(bundled)) throw new FileNotFoundException(global::PptEase.Localization.L.T("安装包缺少宿主模块，请解压完整文件夹。"), bundled);
+        if (!File.Exists(bundled)) throw new FileNotFoundException(global::PptEase.Localization.L.T("安装文件不完整，请重新运行下载的 PptEase 程序。"), bundled);
         var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(bundled))).ToLowerInvariant();
         var targetDirectory = Path.Combine(DataDirectory, "Host", hash);
         Directory.CreateDirectory(targetDirectory);
@@ -71,24 +71,24 @@ public sealed class IntegrationInstaller
         File.WriteAllText(RecordPath, JsonSerializer.Serialize(new { schema = 1, installedAt = DateTimeOffset.Now, target, sha256 = hash, assembly = identity, classId = ClassId, progId = ProgId, registryKeys = Keys, managerPath }, new JsonSerializerOptions { WriteIndented = true }));
         using (var config = user.CreateSubKey(@"Software\PptEase")) config.SetValue("ManagerPath", managerPath);
         MaintenanceDeployment.Register(managerPath);
-        if (Process.GetProcessesByName("POWERPNT").Length == 0) return global::PptEase.Localization.L.T("已为当前用户安装。下次打开 PowerPoint 时加载增强。");
+        if (PowerPointProcessControl.Capture().Length == 0) return global::PptEase.Localization.L.T("已为当前用户安装。下次打开 PowerPoint 时加载增强。");
         try { await ComAutomation.SetAddinConnectedAsync(true); }
         catch (COMException ex) when (unchecked((uint)ex.HResult) == 0x8002000B)
         {
             return global::PptEase.Localization.L.T("已为当前用户安装。正在运行的 PowerPoint 尚未发现新加载项；保存后正常退出所有 PPT 窗口，再重新打开即可尝试加载。");
         }
-        var snapshot = await new HostClient().RefreshAsync();
+        var snapshot = await new HostClient().ProbeAsync();
         if (!snapshot.IntegrationLoaded)
             return global::PptEase.Localization.L.T("注册已完成，但宿主连接尚未验证成功。") + snapshot.Status;
         var expectedBuild = AssemblyName.GetAssemblyName(target).Version!.ToString();
         if (snapshot.HostBuild != expectedBuild)
             return global::PptEase.Localization.L.T("新版本已注册，当前 PowerPoint 仍运行另一版本的增强（") + snapshot.HostBuild + global::PptEase.Localization.L.T("）。请保存后完全退出 PowerPoint，再重新打开。");
-        return global::PptEase.Localization.L.T("已安装并验证 PowerPoint 宿主连接，版本 ") + snapshot.HostBuild + "。";
+        return global::PptEase.Localization.L.T("安装完成。已连接到 PowerPoint。");
     }
     public async Task<string> DisableAsync()
     {
         await CanvasProbeRegistration.RemoveAsync();
-        if (Process.GetProcessesByName("POWERPNT").Length > 0)
+        if (PowerPointProcessControl.Capture().Length > 0)
         {
             try { await ComAutomation.SetAddinConnectedAsync(false); }
             catch (COMException) { }

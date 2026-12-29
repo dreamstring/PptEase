@@ -1,4 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net9.0-windows</TargetFramework><ImplicitUsings>enable</ImplicitUsings><AssemblyName>PptEase-Standalone</AssemblyName><PublishSingleFile>true</PublishSingleFile><SelfContained>true</SelfContained><IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract></PropertyGroup>
-<ItemGroup><EmbeddedResource Include="$(PayloadPath)" LogicalName="PptEase.Payload.zip" /></ItemGroup>
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PptEase-Standalone</AssemblyName>
+    <Version>0.2.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationIcon>..\App\PptEase.ico</ApplicationIcon>
+    <Product>PptEase</Product>
+    <Description>PptEase for PowerPoint</Description>
+    <PublishSingleFile>true</PublishSingleFile>
+    <!-- Trim the small bootstrapper only. The embedded WPF app stays self-contained. -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>full</TrimMode>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(PayloadPath)" LogicalName="PptEase.Payload.zip" />
+  </ItemGroup>
 </Project>

@@ -39,9 +39,9 @@ public sealed class ShaderPreviewControl : UserControl, IDisposable
     public ShaderPreviewControl()
     {
         var root = new Grid(); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition()); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var note = new TextBlock { Text = global::PptEase.Localization.L.T("软件内材质预览 · GLSL ES 3.00 / HLSL ps_5_0。此处尚未接入 PPT 原位或放映画布。"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16), Foreground = new SolidColorBrush(Color.FromRgb(85, 99, 112)) }; root.Children.Add(note);
+        var note = new TextBlock { Text = global::PptEase.Localization.L.T("在本地预览 GLSL ES 3.00 或 HLSL ps_5_0 材质。"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16), Foreground = new SolidColorBrush(Color.FromRgb(85, 99, 112)) }; root.Children.Add(note);
         var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) }; Grid.SetRow(bar, 1); root.Children.Add(bar);
-        _backend.Items.Add("GLSL ES · WebGL 2"); _backend.Items.Add("HLSL · Direct3D 11"); bar.Children.Add(_backend);
+        _backend.Items.Add("GLSL ES (WebGL 2)"); _backend.Items.Add("HLSL (Direct3D 11)"); bar.Children.Add(_backend);
         var compile = MakeButton(global::PptEase.Localization.L.T("编译并预览")); compile.Click += async (_, _) => await CompileAsync(); bar.Children.Add(compile);
         _play.Click += async (_, _) => { _playing = !_playing; _play.Content = _playing ? global::PptEase.Localization.L.T("暂停") : global::PptEase.Localization.L.T("播放"); await UpdateWebStateAsync(); }; bar.Children.Add(_play);
         var reset = MakeButton(global::PptEase.Localization.L.T("重置时间")); reset.Click += async (_, _) => { _time = 0; await RenderAsync(); }; bar.Children.Add(reset);
@@ -122,9 +122,9 @@ public sealed class ShaderPreviewControl : UserControl, IDisposable
                 await EnsureWebAsync(); string raw = await _web.ExecuteScriptAsync("window.preview.compile(" + JsonSerializer.Serialize(_code.Text) + ")");
                 using var result = JsonDocument.Parse(raw);
                 if (!result.RootElement.GetProperty("ok").GetBoolean()) throw new InvalidOperationException(result.RootElement.GetProperty("error").GetString());
-                _glslSource = _code.Text; _status.Text = global::PptEase.Localization.L.T("GLSL ES 编译成功 · WebGL 2 纹理预览");
+                _glslSource = _code.Text; _status.Text = global::PptEase.Localization.L.T("GLSL ES 编译成功 WebGL 2 纹理预览");
             }
-            else { _d3d ??= new D3DShaderRenderer(); _d3d.CompilePixelShader(_code.Text); _status.Text = global::PptEase.Localization.L.T("HLSL 编译成功 · D3D11 ") + _d3d.DeviceKind + global::PptEase.Localization.L.T(" · 像素回读路径"); }
+            else { _d3d ??= new D3DShaderRenderer(); _d3d.CompilePixelShader(_code.Text); _status.Text = global::PptEase.Localization.L.T("HLSL 编译成功 D3D11 ") + _d3d.DeviceKind + global::PptEase.Localization.L.T(" 像素回读路径"); }
             _status.Foreground = new SolidColorBrush(Color.FromRgb(43, 107, 72)); await RenderAsync();
         }
         catch (Exception ex) { ShowError(ex.Message); }

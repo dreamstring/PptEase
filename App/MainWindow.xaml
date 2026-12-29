@@ -56,6 +56,6 @@
                 </Grid>
             </Grid>
         </Grid>
-        <Border Grid.Row="2" Background="White" BorderBrush="#DFE3E9" BorderThickness="0,1,0,0"><TextBlock x:Name="StatusText" Text="{l:Text '就绪 · 尚未连接 PowerPoint'}" FontSize="11" Foreground="#808A95" VerticalAlignment="Center" Margin="17,0" TextTrimming="CharacterEllipsis"/></Border>
+        <Border Grid.Row="2" Background="White" BorderBrush="#DFE3E9" BorderThickness="0,1,0,0"><TextBlock x:Name="StatusText" Text="{l:Text '等待 PowerPoint 连接'}" FontSize="11" Foreground="#808A95" VerticalAlignment="Center" Margin="17,0" TextTrimming="CharacterEllipsis"/></Border>
     </Grid>
 </Window>
